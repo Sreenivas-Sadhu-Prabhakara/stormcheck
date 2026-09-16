@@ -137,7 +137,7 @@ ON CONFLICT (profile_id, code) DO UPDATE
 INSERT INTO check_rule (profile_id, code, title, tier, rationale, leaves_open, active, source)
 VALUES (1, 'SC-DEADLINE-INVERTED', 'A hop''s per-attempt timeout is at least the worst-case spans of everything it calls, added up.', 1,
         'When the hops under this one can take longer than this one''s timeout allows, the caller gives up while its callee is still working. The work carries on, the connection is gone, and the caller records a timeout against a request that was in progress.',
-        'Whether any real request uses its whole budget. This says the numbers typed allow the caller to give up first, not that it happens on any particular day, and it says nothing about what the callee does with work still in flight.', 1, 'seed')
+        'Whether any real request uses its whole budget, and whether this hop calls those hops one after another. The demand is their spans added up, which is the worst case only for calls made in sequence: a hop that calls them at the same time is bounded by the longest of them rather than by the sum, and a chain file has no way to say which it is. This says the numbers typed allow the caller to give up first, not that it happens on any particular day, and it says nothing about what the callee does with work still in flight.', 1, 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title       = EXCLUDED.title,
        tier        = EXCLUDED.tier,
@@ -159,7 +159,7 @@ ON CONFLICT (profile_id, code) DO UPDATE
 INSERT INTO check_rule (profile_id, code, title, tier, rationale, leaves_open, active, source)
 VALUES (1, 'SC-ZERO-HEADROOM', 'A hop''s timeout leaves something over after what it calls.', 2,
         'Where the hops it calls add up to exactly the timeout, nothing is left for this hop''s own work: no queueing, no connection setup, no serialising a response. The arithmetic balances and the request does not.',
-        'How much this hop''s own work needs. That is not in the file, so this says only that the remainder is zero, not how short it is.', 1, 'seed')
+        'How much this hop''s own work needs, and whether this hop calls those hops one after another. The demand is their spans added up, which is the worst case only for calls made in sequence: a hop that calls them at the same time is bounded by the longest of them rather than by the sum, and a chain file has no way to say which it is. How much this hop''s own work needs is not in the file, so this says only that the remainder is zero, not how short it is.', 1, 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title       = EXCLUDED.title,
        tier        = EXCLUDED.tier,
@@ -202,8 +202,8 @@ ON CONFLICT (profile_id, code) DO UPDATE
 
 INSERT INTO check_rule (profile_id, code, title, tier, rationale, leaves_open, active, source)
 VALUES (1, 'SC-FACTOR-FLAT', 'A backoff factor above one is what makes a backoff grow.', 3,
-        'With a factor of one or less every wait is the base delay, so the backoff does not back off. Over three or more attempts that is a fixed-interval retry written in the shape of an exponential one.',
-        'Whether a fixed interval is what was wanted. Some clients are deliberately configured that way, and this names the shape rather than judging it.', 1, 'seed')
+        'A factor above one is what makes each wait longer than the last. At exactly one every wait is the same as the one before it, and below one each wait is shorter, so over three or more attempts the retries arrive at a fixed interval or faster instead of backing off.',
+        'Whether a flat or a shrinking interval is what was wanted. Some clients are deliberately configured that way, and this names the shape rather than judging it.', 1, 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title       = EXCLUDED.title,
        tier        = EXCLUDED.tier,

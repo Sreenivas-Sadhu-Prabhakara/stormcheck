@@ -41,7 +41,7 @@ checkout.chain:2: deadline SC-DEADLINE-INVERTED     this hop allows 8.000s for o
         | checkout   timeout=8s  attempts=3 base=100ms factor=2 cap=2s jitter=full budget=envoy:20%
         hop:         gateway > checkout
         rule:        A hop's per-attempt timeout is at least the worst-case spans of everything it calls, added up.
-        leaves open: Whether any real request uses its whole budget. This says the numbers typed allow the caller to give up first, not that it happens on any particular day, and it says nothing about what the callee does with work still in flight.
+        leaves open: Whether any real request uses its whole budget, and whether this hop calls those hops one after another. The demand is their spans added up, which is the worst case only for calls made in sequence: a hop that calls them at the same time is bounded by the longest of them rather than by the sum, and a chain file has no way to say which it is. This says the numbers typed allow the caller to give up first, not that it happens on any particular day, and it says nothing about what the callee does with work still in flight.
 ```
 
 and, under the findings, the working for every hop and the three headline figures
@@ -105,6 +105,11 @@ demand   = the spans of everything this hop calls, added up
 headroom = T − demand
 ceiling  = the attempts of every hop from the entry point, multiplied together
 ```
+
+`demand` adds the children up, which takes a hop to call them one after another.
+A hop that calls them at the same time is bounded by the longest of them instead,
+and a chain file has no way to say which it is — so every finding built on
+`demand` carries that under **leaves open**.
 
 Every duration is a whole number of milliseconds and every multiplier a whole
 number of basis points. Nothing has been through a floating-point number, and
@@ -246,6 +251,7 @@ reader-facing pages. It prints `ALL VERIFY GREEN` only when every check passes.
 <!-- limits:start -->
 - stormcheck adds up the numbers you type into a chain file. It cannot see your configuration, your services or your traffic, so it knows nothing your file does not say.
 - The worst-case span is an upper bound assuming every attempt runs to its timeout. It is not a latency, not a prediction, and not an estimate of what any request will take.
+- The hops under one hop are added up, which takes them to be called one after another. A hop that calls them at the same time is bounded by the longest of them and not by the sum, and a chain file has no way to say which it is.
 - The leaf fan-out is the ceiling that holds when no retry budget and no circuit breaker is configured. Where you declare a budget, the second figure is a sustained ratio and not an instantaneous one.
 - It reads no nginx, Envoy, Istio or gRPC configuration, and it will not tell you what any of those does with your settings.
 - The values it ships for you to check against are a starting point, with the page each came from and the day that page was opened. A version or a patch can put any of them out of date, and none of them is read when a chain file is read.

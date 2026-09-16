@@ -55,11 +55,22 @@ class RuleCodes {
   static const String capNeverBinds = 'SC-CAP-NEVER-BINDS';
 
   static const List<String> all = <String>[
-    noFields, bareField, unknownKey, duplicateKey,
-    badDuration, badNumber, indent, noTimeout,
-    deadlineInverted, childOutlives,
-    zeroHeadroom, capBelowBase, noBudget,
-    noJitter, factorFlat, capNeverBinds,
+    noFields,
+    bareField,
+    unknownKey,
+    duplicateKey,
+    badDuration,
+    badNumber,
+    indent,
+    noTimeout,
+    deadlineInverted,
+    childOutlives,
+    zeroHeadroom,
+    capBelowBase,
+    noBudget,
+    noJitter,
+    factorFlat,
+    capNeverBinds,
   ];
 }
 
@@ -292,7 +303,13 @@ class CheckSettings {
 }
 
 const Set<String> _hopKeys = <String>{
-  'timeout', 'attempts', 'base', 'factor', 'cap', 'jitter', 'budget',
+  'timeout',
+  'attempts',
+  'base',
+  'factor',
+  'cap',
+  'jitter',
+  'budget',
 };
 
 /// Reads a chain file.
@@ -326,34 +343,57 @@ Chain parseChain(String src, String filename, CheckSettings settings) {
     }
     final body = trimmedRight.substring(indent);
     if (tabbed) {
-      c.issues.add(ParseIssue(lineNo, RuleCodes.indent,
+      c.issues.add(
+        ParseIssue(
+          lineNo,
+          RuleCodes.indent,
           'this line is indented with a tab; a tab has no fixed width, so read '
-          'it as one column and use spaces instead'));
+          'it as one column and use spaces instead',
+        ),
+      );
     }
 
     final hop = Hop(line: lineNo, indent: indent, raw: trimmedRight.trim());
-    final fields = body.split(RegExp(r'\s+')).where((f) => f.isNotEmpty).toList();
+    final fields = body
+        .split(RegExp(r'\s+'))
+        .where((f) => f.isNotEmpty)
+        .toList();
     if (fields.isEmpty) continue;
     hop.name = fields.first;
     if (hop.name.contains('=')) {
-      c.issues.add(ParseIssue(lineNo, RuleCodes.noFields,
+      c.issues.add(
+        ParseIssue(
+          lineNo,
+          RuleCodes.noFields,
           'this line begins with "${fields.first}"; a hop line begins with the '
-          "hop's name"));
+          "hop's name",
+        ),
+      );
       continue;
     }
     if (fields.length == 1) {
-      c.issues.add(ParseIssue(lineNo, RuleCodes.noFields,
+      c.issues.add(
+        ParseIssue(
+          lineNo,
+          RuleCodes.noFields,
           'hop "${hop.name}" carries no settings at all; at least a timeout is '
-          'needed to compute anything'));
+          'needed to compute anything',
+        ),
+      );
     }
 
     _parseFields(c, hop, fields.skip(1));
 
     if (hop.timeoutMillis <= 0) {
       hop.usable = false;
-      c.issues.add(ParseIssue(lineNo, RuleCodes.noTimeout,
+      c.issues.add(
+        ParseIssue(
+          lineNo,
+          RuleCodes.noTimeout,
           'hop "${hop.name}" names no timeout, so nothing below it can be '
-          'added up'));
+          'added up',
+        ),
+      );
     } else {
       hop.usable = true;
     }
@@ -363,9 +403,14 @@ Chain parseChain(String src, String filename, CheckSettings settings) {
     }
     if (stack.isEmpty) {
       if (indent != 0) {
-        c.issues.add(ParseIssue(lineNo, RuleCodes.indent,
+        c.issues.add(
+          ParseIssue(
+            lineNo,
+            RuleCodes.indent,
             'hop "${hop.name}" is indented $indent column(s) but nothing above '
-            'it is shallower, so it is read as a caller of its own'));
+            'it is shallower, so it is read as a caller of its own',
+          ),
+        );
       }
       hop.depth = 0;
       c.roots.add(hop);
@@ -388,22 +433,37 @@ void _parseFields(Chain c, Hop hop, Iterable<String> fields) {
   for (final field in fields) {
     final eq = field.indexOf('=');
     if (eq < 0) {
-      c.issues.add(ParseIssue(hop.line, RuleCodes.bareField,
-          '"$field" is not key=value, so nothing on this line was read from it'));
+      c.issues.add(
+        ParseIssue(
+          hop.line,
+          RuleCodes.bareField,
+          '"$field" is not key=value, so nothing on this line was read from it',
+        ),
+      );
       continue;
     }
     final key = field.substring(0, eq).toLowerCase();
     final value = field.substring(eq + 1);
     if (!_hopKeys.contains(key)) {
-      c.issues.add(ParseIssue(hop.line, RuleCodes.unknownKey,
+      c.issues.add(
+        ParseIssue(
+          hop.line,
+          RuleCodes.unknownKey,
           '"$key" is not a key this app reads; the keys are timeout, attempts, '
-          'base, factor, cap, jitter and budget'));
+          'base, factor, cap, jitter and budget',
+        ),
+      );
       continue;
     }
     if (seen.contains(key)) {
-      c.issues.add(ParseIssue(hop.line, RuleCodes.duplicateKey,
+      c.issues.add(
+        ParseIssue(
+          hop.line,
+          RuleCodes.duplicateKey,
           '$key appears more than once on this line; the first one was used and '
-          'the rest were not'));
+          'the rest were not',
+        ),
+      );
       continue;
     }
     seen.add(key);
@@ -412,71 +472,120 @@ void _parseFields(Chain c, Hop hop, Iterable<String> fields) {
       case 'timeout':
         final ms = parseMillis(value);
         if (ms == null) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badDuration,
-              'timeout: ${_durationProblem(value)}'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badDuration,
+              'timeout: ${_durationProblem(value)}',
+            ),
+          );
           continue;
         }
         hop.timeoutMillis = ms;
       case 'base':
         final ms = parseMillis(value);
         if (ms == null) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badDuration,
-              'base: ${_durationProblem(value)}'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badDuration,
+              'base: ${_durationProblem(value)}',
+            ),
+          );
           continue;
         }
         hop.baseMillis = ms;
       case 'cap':
         final ms = parseMillis(value);
         if (ms == null) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badDuration,
-              'cap: ${_durationProblem(value)}'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badDuration,
+              'cap: ${_durationProblem(value)}',
+            ),
+          );
           continue;
         }
         hop.capMillis = ms;
       case 'attempts':
         final n = int.tryParse(value);
         if (n == null || n < 1) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badNumber,
-              'attempts is a whole number of total tries, 1 or more; got "$value"'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badNumber,
+              'attempts is a whole number of total tries, 1 or more; got "$value"',
+            ),
+          );
           continue;
         }
         if (n > maxAttempts) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badNumber,
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badNumber,
               'attempts above $maxAttempts is not something this app carries; '
-              'got "$value"'));
+              'got "$value"',
+            ),
+          );
           continue;
         }
         hop.attempts = n;
       case 'factor':
         final h = parseHundredths(value);
         if (h == null) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badNumber,
-              'factor: a factor is a number like 2 or 1.5; got "$value"'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badNumber,
+              'factor: a factor is a number like 2 or 1.5; got "$value"',
+            ),
+          );
           continue;
         }
         hop.factor = h;
       case 'jitter':
         final mode = value.toLowerCase();
         if (!Jitter.valid(mode)) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badNumber,
-              'jitter is none, full, equal or decorrelated; got "$value"'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badNumber,
+              'jitter is none, full, equal or decorrelated; got "$value"',
+            ),
+          );
           continue;
         }
         hop.jitter = mode;
       case 'budget':
         final colon = value.indexOf(':');
-        var kind = colon < 0 ? 'declared' : value.substring(0, colon).toLowerCase().trim();
-        final pct = colon < 0 ? value.trim() : value.substring(colon + 1).trim();
+        var kind = colon < 0
+            ? 'declared'
+            : value.substring(0, colon).toLowerCase().trim();
+        final pct = colon < 0
+            ? value.trim()
+            : value.substring(colon + 1).trim();
         if (kind.isEmpty) kind = 'declared';
         if (!pct.endsWith('%')) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badNumber,
-              'budget: a budget is a percentage, as in envoy:20%; got "$value"'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badNumber,
+              'budget: a budget is a percentage, as in envoy:20%; got "$value"',
+            ),
+          );
           continue;
         }
         final n = int.tryParse(pct.substring(0, pct.length - 1));
         if (n == null || n < 0 || n > maxBudgetPercent) {
-          c.issues.add(ParseIssue(hop.line, RuleCodes.badNumber,
-              'budget: a budget is a whole percentage, as in envoy:20%; got "$value"'));
+          c.issues.add(
+            ParseIssue(
+              hop.line,
+              RuleCodes.badNumber,
+              'budget: a budget is a whole percentage, as in envoy:20%; got "$value"',
+            ),
+          );
           continue;
         }
         hop.budgetKind = kind;
@@ -501,7 +610,10 @@ List<String> _splitLines(String src) {
   if (src.isEmpty) return <String>[];
   var body = src;
   if (body.endsWith('\n')) body = body.substring(0, body.length - 1);
-  return body.split('\n').map((l) => l.endsWith('\r') ? l.substring(0, l.length - 1) : l).toList();
+  return body
+      .split('\n')
+      .map((l) => l.endsWith('\r') ? l.substring(0, l.length - 1) : l)
+      .toList();
 }
 
 /// The wait before each retry, longest possible in every case.
@@ -524,6 +636,48 @@ List<int> backoffDelays(Hop h) {
     out.add(d);
   }
   return out;
+}
+
+/// How many waits [_factorFlatDetail] writes out before it marks a cut. A hop may
+/// declare up to [maxAttempts] attempts, and a finding that prints 999 durations
+/// is a finding nobody reads.
+const int maxDelaysListed = 6;
+
+/// What a factor of one or less does to the waits.
+///
+/// Built from the node's own delays — the very numbers the working under the
+/// findings prints — so the sentence and the arithmetic cannot disagree. A
+/// factor BELOW one does not hold every wait at the base: it shrinks them, and
+/// saying otherwise would be contradicted by the derivation in the same report.
+/// This mirrors factorFlatDetail in backend/domain/analyse.go.
+String _factorFlatDetail(Hop h, _Node n) {
+  final List<int> waits = n.delays;
+  if (waits.isEmpty) {
+    return 'factor is ${formatHundredths(h.factor)}, so the waits between '
+        'attempts do not grow';
+  }
+  final bool flat = waits.every((int d) => d == waits.first);
+  if (flat) {
+    return 'factor is ${formatHundredths(h.factor)}, so all ${waits.length} '
+        'waits are ${formatMillis(waits.first)} and the backoff never grows';
+  }
+  return 'factor is ${formatHundredths(h.factor)}, so no wait is longer than '
+      'the one before it: ${_formatDelayList(waits, maxDelaysListed)} \u2014 the '
+      'backoff shrinks instead of growing';
+}
+
+/// Writes the waits out, marking a cut rather than showing a shortened list as
+/// if it were the whole one.
+String _formatDelayList(List<int> ds, int limit) {
+  if (limit < 2 || ds.length <= limit) {
+    return ds.map(formatMillis).join(', ');
+  }
+  final List<String> parts = <String>[
+    for (int i = 0; i < limit - 1; i++) formatMillis(ds[i]),
+    '\u2026',
+    formatMillis(ds[ds.length - 1]),
+  ];
+  return parts.join(', ');
 }
 
 List<int> _uncappedDelays(Hop h) {
@@ -597,7 +751,8 @@ Report analyse(
       noBudgetNote: Labels.noBudget,
       empty: false,
       singleHop: false,
-      note: 'this file is ${src.length} bytes and the limit is '
+      note:
+          'this file is ${src.length} bytes and the limit is '
           '${settings.maxFileBytes}, so it was not read',
       truncated: false,
       truncatedAt: 0,
@@ -630,7 +785,8 @@ Report analyse(
       noBudgetNote: Labels.noBudget,
       empty: true,
       singleHop: false,
-      note: 'no hop lines were read from this file, so there is nothing to add up',
+      note:
+          'no hop lines were read from this file, so there is nothing to add up',
       truncated: false,
       truncatedAt: 0,
       tooLarge: false,
@@ -721,8 +877,9 @@ Report analyse(
     leafCeilingPath: leafPath,
     ceilingLabel: Labels.ceiling,
     ceilingClamped: ceilingClamped,
-    budgetedDisplay:
-        budgetDeclared ? formatTimes(budgetedCeiling) : Labels.unknown,
+    budgetedDisplay: budgetDeclared
+        ? formatTimes(budgetedCeiling)
+        : Labels.unknown,
     budgetedPath: budgetedPath,
     budgetedLabel: Labels.budgeted,
     budgetedClamped: budgetedClamped,
@@ -732,7 +889,7 @@ Report analyse(
     singleHop: singleHop,
     note: singleHop
         ? 'this file names one hop and nothing under it, so there is no caller '
-            'deadline that could expire first'
+              'deadline that could expire first'
         : '',
     truncated: truncated,
     truncatedAt: truncatedAt,
@@ -848,40 +1005,52 @@ List<Term> _terms(_Node n) {
       ),
     Term(
       label: 'span',
-      working: '${formatMillis(n.attemptsTotal)} + ${formatMillis(n.retryDelay)}',
+      working:
+          '${formatMillis(n.attemptsTotal)} + ${formatMillis(n.retryDelay)}',
       value: formatMillis(n.span),
     ),
   ];
   if (h.children.isEmpty) {
-    terms.add(const Term(
+    terms.add(
+      const Term(
         label: 'what it calls',
         working: 'nothing under this hop',
-        value: '0.000s'));
+        value: '0.000s',
+      ),
+    );
   } else if (!n.demandKnown) {
-    terms.add(const Term(
+    terms.add(
+      const Term(
         label: 'what it calls',
         working: 'a hop under this one names no timeout',
-        value: '—'));
+        value: '—',
+      ),
+    );
   } else {
-    terms.add(Term(
-      label: 'what it calls',
-      working: h.children.map((c) => c.name).join(' + '),
-      value: formatMillis(n.demand),
-    ));
+    terms.add(
+      Term(
+        label: 'what it calls',
+        working: h.children.map((c) => c.name).join(' + '),
+        value: formatMillis(n.demand),
+      ),
+    );
   }
   if (n.headroomKnown) {
-    terms.add(Term(
-      label: 'headroom in one attempt',
-      working:
-          '${formatMillis(h.timeoutMillis)} − ${formatMillis(n.demand)}',
-      value: formatMillis(n.headroom),
-    ));
+    terms.add(
+      Term(
+        label: 'headroom in one attempt',
+        working: '${formatMillis(h.timeoutMillis)} − ${formatMillis(n.demand)}',
+        value: formatMillis(n.headroom),
+      ),
+    );
   }
-  terms.add(Term(
-    label: 'ceiling to here',
-    working: 'attempts of every hop from the entry point, multiplied',
-    value: formatTimes(n.ceilingBP),
-  ));
+  terms.add(
+    Term(
+      label: 'ceiling to here',
+      working: 'attempts of every hop from the entry point, multiplied',
+      value: formatTimes(n.ceilingBP),
+    ),
+  );
   return terms;
 }
 
@@ -898,8 +1067,9 @@ HopResult _hopResult(_Node n) {
     spanKnown: n.spanKnown,
     demandDisplay: n.demandKnown ? formatMillis(n.demand) : Labels.unknown,
     demandKnown: n.demandKnown,
-    headroomDisplay:
-        n.headroomKnown ? formatMillis(n.headroom) : Labels.unknown,
+    headroomDisplay: n.headroomKnown
+        ? formatMillis(n.headroom)
+        : Labels.unknown,
     headroomKnown: n.headroomKnown,
     inverted: n.headroomKnown && n.headroom < 0,
     ceilingDisplay: formatTimes(n.ceilingBP),
@@ -932,18 +1102,20 @@ List<Finding> _issueFindings(
   void add(String code, int line, String path, String raw, String detail) {
     final rule = active[code];
     if (rule == null) return;
-    out.add(Finding(
-      findingNo: 0,
-      ruleCode: code,
-      line: line,
-      tier: rule.tier,
-      tierLabel: rule.tierLabel,
-      hopPath: path,
-      excerpt: _excerpt(raw, settings.excerptChars),
-      detail: detail,
-      ruleTitle: rule.title,
-      leavesOpen: rule.leavesOpen,
-    ));
+    out.add(
+      Finding(
+        findingNo: 0,
+        ruleCode: code,
+        line: line,
+        tier: rule.tier,
+        tierLabel: rule.tierLabel,
+        hopPath: path,
+        excerpt: _excerpt(raw, settings.excerptChars),
+        detail: detail,
+        ruleTitle: rule.title,
+        leavesOpen: rule.leavesOpen,
+      ),
+    );
   }
 
   String lineText(int n) =>
@@ -956,8 +1128,13 @@ List<Finding> _issueFindings(
   }
 
   for (final issue in chain.issues) {
-    add(issue.code, issue.line, pathOfLine(issue.line), lineText(issue.line),
-        issue.detail);
+    add(
+      issue.code,
+      issue.line,
+      pathOfLine(issue.line),
+      lineText(issue.line),
+      issue.detail,
+    );
   }
 
   final byHop = <Hop, _Node>{for (final n in nodes) n.hop: n};
@@ -967,37 +1144,43 @@ List<Finding> _issueFindings(
     if (h.usable && n.demandKnown && h.children.isNotEmpty) {
       if (n.demand > h.timeoutMillis) {
         add(
-            RuleCodes.deadlineInverted,
-            h.line,
-            h.path,
-            h.raw,
-            'this hop allows ${formatMillis(h.timeoutMillis)} for one attempt; '
-            'the ${h.children.length} hop(s) it calls add up to '
-            '${formatMillis(n.demand)}, which is '
-            '${formatMillis(n.demand - h.timeoutMillis)} more');
-      } else if (n.demand == h.timeoutMillis) {
-        add(
-            RuleCodes.zeroHeadroom,
-            h.line,
-            h.path,
-            h.raw,
-            'this hop allows ${formatMillis(h.timeoutMillis)} for one attempt '
-            'and the hops it calls add up to exactly that, so nothing is left '
-            "for this hop's own work");
-      }
-    }
-    final parent = h.parent;
-    if (parent != null && h.usable && parent.usable && n.span > parent.timeoutMillis) {
-      add(
-          RuleCodes.childOutlives,
+          RuleCodes.deadlineInverted,
           h.line,
           h.path,
           h.raw,
-          'one full run of this hop is up to ${formatMillis(n.span)} '
-          '(${h.attempts} attempts of ${formatMillis(h.timeoutMillis)} plus '
-          '${formatMillis(n.retryDelay)} of waiting); its caller '
-          '"${parent.name}" on line ${parent.line} allows '
-          '${formatMillis(parent.timeoutMillis)} per attempt');
+          'this hop allows ${formatMillis(h.timeoutMillis)} for one attempt; '
+          'the ${h.children.length} hop(s) it calls add up to '
+          '${formatMillis(n.demand)}, which is '
+          '${formatMillis(n.demand - h.timeoutMillis)} more',
+        );
+      } else if (n.demand == h.timeoutMillis) {
+        add(
+          RuleCodes.zeroHeadroom,
+          h.line,
+          h.path,
+          h.raw,
+          'this hop allows ${formatMillis(h.timeoutMillis)} for one attempt '
+          'and the hops it calls add up to exactly that, so nothing is left '
+          "for this hop's own work",
+        );
+      }
+    }
+    final parent = h.parent;
+    if (parent != null &&
+        h.usable &&
+        parent.usable &&
+        n.span > parent.timeoutMillis) {
+      add(
+        RuleCodes.childOutlives,
+        h.line,
+        h.path,
+        h.raw,
+        'one full run of this hop is up to ${formatMillis(n.span)} '
+        '(${h.attempts} attempts of ${formatMillis(h.timeoutMillis)} plus '
+        '${formatMillis(n.retryDelay)} of waiting); its caller '
+        '"${parent.name}" on line ${parent.line} allows '
+        '${formatMillis(parent.timeoutMillis)} per attempt',
+      );
     }
 
     if (h.attempts > 1 &&
@@ -1005,58 +1188,62 @@ List<Finding> _issueFindings(
         h.baseMillis > 0 &&
         h.capMillis < h.baseMillis) {
       add(
-          RuleCodes.capBelowBase,
-          h.line,
-          h.path,
-          h.raw,
-          'the cap ${formatMillis(h.capMillis)} is below the base '
-          '${formatMillis(h.baseMillis)}, so every wait on this hop is '
-          '${formatMillis(h.capMillis)} and the factor '
-          '${formatHundredths(h.factor)} changes nothing');
+        RuleCodes.capBelowBase,
+        h.line,
+        h.path,
+        h.raw,
+        'the cap ${formatMillis(h.capMillis)} is below the base '
+        '${formatMillis(h.baseMillis)}, so every wait on this hop is '
+        '${formatMillis(h.capMillis)} and the factor '
+        '${formatHundredths(h.factor)} changes nothing',
+      );
     }
-    if (h.attempts > 1 && !h.hasBudget && n.subtreeCeilingBP >= settings.fanoutFlagBP) {
+    if (h.attempts > 1 &&
+        !h.hasBudget &&
+        n.subtreeCeilingBP >= settings.fanoutFlagBP) {
       add(
-          RuleCodes.noBudget,
-          h.line,
-          h.path,
-          h.raw,
-          'this hop makes ${h.attempts} attempts and declares no retry budget; '
-          'the path through it reaches ${formatTimes(n.subtreeCeilingBP)} at '
-          '"${_deepestLeaf(h, byHop)}" — ${Labels.ceiling}');
+        RuleCodes.noBudget,
+        h.line,
+        h.path,
+        h.raw,
+        'this hop makes ${h.attempts} attempts and declares no retry budget; '
+        'the path through it reaches ${formatTimes(n.subtreeCeilingBP)} at '
+        '"${_deepestLeaf(h, byHop)}" — ${Labels.ceiling}',
+      );
     }
 
     if (h.attempts > 1 && h.jitter == Jitter.none) {
       add(
-          RuleCodes.noJitter,
-          h.line,
-          h.path,
-          h.raw,
-          '${h.attempts} attempts with jitter=none: every caller that fails at '
-          'the same moment waits the same '
-          '${formatMillis(n.delays.isEmpty ? 0 : n.delays.first)} and retries '
-          'together');
+        RuleCodes.noJitter,
+        h.line,
+        h.path,
+        h.raw,
+        '${h.attempts} attempts with jitter=none: every caller that fails at '
+        'the same moment waits the same '
+        '${formatMillis(n.delays.isEmpty ? 0 : n.delays.first)} and retries '
+        'together',
+      );
     }
     if (h.attempts > 2 && h.factor <= 100 && h.baseMillis > 0) {
-      add(
-          RuleCodes.factorFlat,
+      add(RuleCodes.factorFlat, h.line, h.path, h.raw, _factorFlatDetail(h, n));
+    }
+    if (h.attempts > 1 &&
+        h.capMillis > 0 &&
+        !Jitter.upperBoundIsCap(h.jitter)) {
+      final uncapped = _uncappedDelays(h);
+      final longest = uncapped.isEmpty
+          ? 0
+          : uncapped.reduce((a, b) => a > b ? a : b);
+      if (longest > 0 && longest < h.capMillis) {
+        add(
+          RuleCodes.capNeverBinds,
           h.line,
           h.path,
           h.raw,
-          'factor is ${formatHundredths(h.factor)}, so all ${h.attempts - 1} '
-          'waits are ${formatMillis(h.baseMillis)} and the backoff never grows');
-    }
-    if (h.attempts > 1 && h.capMillis > 0 && !Jitter.upperBoundIsCap(h.jitter)) {
-      final uncapped = _uncappedDelays(h);
-      final longest = uncapped.isEmpty ? 0 : uncapped.reduce((a, b) => a > b ? a : b);
-      if (longest > 0 && longest < h.capMillis) {
-        add(
-            RuleCodes.capNeverBinds,
-            h.line,
-            h.path,
-            h.raw,
-            'the longest wait this hop can reach in ${h.attempts} attempts is '
-            '${formatMillis(longest)}, which is below the cap '
-            '${formatMillis(h.capMillis)}, so the cap never applies');
+          'the longest wait this hop can reach in ${h.attempts} attempts is '
+          '${formatMillis(longest)}, which is below the cap '
+          '${formatMillis(h.capMillis)}, so the cap never applies',
+        );
       }
     }
   }

@@ -605,9 +605,7 @@ func issueFindings(chain *Chain, rules RuleSet, settings CheckSettings, results 
 				h.Attempts, FormatMillis(firstDelay(n))))
 		}
 		if h.Attempts > 2 && h.Factor <= 100 && h.BaseMillis > 0 {
-			add(RuleFactorFlat, h.Line, h.Path(), h.Raw, fmt.Sprintf(
-				"factor is %s, so all %d waits are %s and the backoff never grows",
-				FormatHundredths(h.Factor), h.Attempts-1, FormatMillis(h.BaseMillis)))
+			add(RuleFactorFlat, h.Line, h.Path(), h.Raw, factorFlatDetail(h, n))
 		}
 		if h.Attempts > 1 && h.CapMillis > 0 && !h.Jitter.UpperBoundIsCap() {
 			if longest := longestUncapped(h); longest > 0 && longest < h.CapMillis {
@@ -618,6 +616,57 @@ func issueFindings(chain *Chain, rules RuleSet, settings CheckSettings, results 
 		}
 	}
 	return out
+}
+
+// maxDelaysListed bounds how many waits factorFlatDetail writes out. A hop may
+// declare up to MaxAttempts attempts, and a finding that prints 999 durations is
+// a finding nobody reads.
+const maxDelaysListed = 6
+
+// factorFlatDetail says what a factor of one or less does to the waits.
+//
+// It is built from n.Delays — the very numbers the working under the findings
+// prints — so the sentence and the arithmetic cannot disagree. That matters
+// because a factor BELOW one does not hold the waits at the base: it shrinks
+// them, and saying otherwise would contradict the derivation three lines down
+// the same report. The cap and the jitter mode are already in n.Delays, so a
+// backoff held flat by a cap is described as flat here too.
+func factorFlatDetail(h *Hop, n *NodeResult) string {
+	waits := n.Delays
+	if len(waits) == 0 {
+		return fmt.Sprintf("factor is %s, so the waits between attempts do not grow",
+			FormatHundredths(h.Factor))
+	}
+	flat := true
+	for _, d := range waits {
+		if d != waits[0] {
+			flat = false
+			break
+		}
+	}
+	if flat {
+		return fmt.Sprintf("factor is %s, so all %d waits are %s and the backoff never grows",
+			FormatHundredths(h.Factor), len(waits), FormatMillis(waits[0]))
+	}
+	return fmt.Sprintf("factor is %s, so no wait is longer than the one before it: %s — the backoff shrinks instead of growing",
+		FormatHundredths(h.Factor), formatDelayList(waits, maxDelaysListed))
+}
+
+// formatDelayList writes the waits out, and marks a cut rather than showing a
+// shortened list as if it were the whole one.
+func formatDelayList(ds []Millis, limit int) string {
+	parts := make([]string, 0, limit+1)
+	if limit < 2 || len(ds) <= limit {
+		for _, d := range ds {
+			parts = append(parts, FormatMillis(d))
+		}
+		return strings.Join(parts, ", ")
+	}
+	for i := 0; i < limit-1; i++ {
+		parts = append(parts, FormatMillis(ds[i]))
+	}
+	parts = append(parts, "…", FormatMillis(ds[len(ds)-1]))
+	return strings.Join(parts, ", ")
 }
 
 func firstDelay(n *NodeResult) Millis {

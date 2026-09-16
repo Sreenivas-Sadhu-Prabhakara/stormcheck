@@ -251,7 +251,7 @@ INSERT INTO chain_finding (profile_id, run_id, finding_no, rule_code, line_no, t
 SELECT 1, r.id, 6, 'SC-FACTOR-FLAT', 3, 3,
        'frontend > search > index',
        'index timeout=9s attempts=4 base=1s factor=1 cap=500ms jitter=none',
-       'factor is 1, so all 3 waits are 1.000s and the backoff never grows',
+       'factor is 1, so all 3 waits are 0.500s and the backoff never grows',
        cr.title, cr.leaves_open
   FROM chain_run r, check_rule cr
  WHERE r.profile_id = 1 AND r.reference = 'DEMO-0003'

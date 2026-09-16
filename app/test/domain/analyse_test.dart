@@ -11,14 +11,18 @@ import 'package:stormcheck_app/domain/models.dart';
 /// that has drifted is a page that says something about a chain file which the
 /// product does not say — so the drift is what these tests are for.
 
-const String workedExample = 'gateway      timeout=30s attempts=3 base=500ms factor=2 cap=5s jitter=full\n'
+const String workedExample =
+    'gateway      timeout=30s attempts=3 base=500ms factor=2 cap=5s jitter=full\n'
     '  checkout   timeout=8s  attempts=3 base=100ms factor=2 cap=2s jitter=full budget=envoy:20%\n'
     '    payments timeout=5s  attempts=3 base=200ms factor=2 cap=1s jitter=none\n'
     '    ledger   timeout=2s  attempts=2 base=50ms  factor=2 cap=1s jitter=full\n';
 
-Report read(String source, {String filename = 'checkout.chain'}) =>
-    analyse(source, filename, referenceRules,
-        CheckSettings.from(referenceSettings));
+Report read(String source, {String filename = 'checkout.chain'}) => analyse(
+  source,
+  filename,
+  referenceRules,
+  CheckSettings.from(referenceSettings),
+);
 
 HopResult hop(Report report, String name) =>
     report.hops.firstWhere((h) => h.name == name);
@@ -64,28 +68,31 @@ void main() {
       expect(report.budgetedPath, 'gateway > checkout > payments');
     });
 
-    test('the findings are the ones the Go side produces, in the same order',
-        () {
-      final report = read(workedExample);
-      expect(hits(report), <String>[
-        '1 SC-CAP-NEVER-BINDS',
-        '1 SC-RETRY-NO-BUDGET',
-        '2 SC-CAP-NEVER-BINDS',
-        '2 SC-DEADLINE-INVERTED',
-        '3 SC-CAP-NEVER-BINDS',
-        '3 SC-CHILD-OUTLIVES-CALLER',
-        '3 SC-NO-JITTER',
-        '3 SC-RETRY-NO-BUDGET',
-        '4 SC-CAP-NEVER-BINDS',
-        '4 SC-RETRY-NO-BUDGET',
-      ]);
-      final inverted = report.findings
-          .firstWhere((f) => f.ruleCode == RuleCodes.deadlineInverted);
-      expect(inverted.detail, contains('8.000s'));
-      expect(inverted.detail, contains('19.650s'));
-      expect(inverted.detail, contains('11.650s'));
-      expect(inverted.hopPath, 'gateway > checkout');
-    });
+    test(
+      'the findings are the ones the Go side produces, in the same order',
+      () {
+        final report = read(workedExample);
+        expect(hits(report), <String>[
+          '1 SC-CAP-NEVER-BINDS',
+          '1 SC-RETRY-NO-BUDGET',
+          '2 SC-CAP-NEVER-BINDS',
+          '2 SC-DEADLINE-INVERTED',
+          '3 SC-CAP-NEVER-BINDS',
+          '3 SC-CHILD-OUTLIVES-CALLER',
+          '3 SC-NO-JITTER',
+          '3 SC-RETRY-NO-BUDGET',
+          '4 SC-CAP-NEVER-BINDS',
+          '4 SC-RETRY-NO-BUDGET',
+        ]);
+        final inverted = report.findings.firstWhere(
+          (f) => f.ruleCode == RuleCodes.deadlineInverted,
+        );
+        expect(inverted.detail, contains('8.000s'));
+        expect(inverted.detail, contains('19.650s'));
+        expect(inverted.detail, contains('11.650s'));
+        expect(inverted.hopPath, 'gateway > checkout');
+      },
+    );
 
     test('every finding carries what it does not settle', () {
       final report = read(workedExample);
@@ -124,7 +131,8 @@ void main() {
       RuleCodes.childOutlives: 'a timeout=1s\n  b timeout=2s\n',
       RuleCodes.zeroHeadroom: 'a timeout=2s\n  b timeout=2s\n',
       RuleCodes.capBelowBase: 'a timeout=30s attempts=2 base=1s cap=500ms\n',
-      RuleCodes.noBudget: 'a timeout=30s attempts=3\n  b timeout=1s attempts=3\n',
+      RuleCodes.noBudget:
+          'a timeout=30s attempts=3\n  b timeout=1s attempts=3\n',
       RuleCodes.noJitter: 'a timeout=30s attempts=2 base=1s jitter=none\n',
       RuleCodes.factorFlat: 'a timeout=30s attempts=3 base=1s factor=1\n',
       RuleCodes.capNeverBinds: 'a timeout=30s attempts=2 base=100ms cap=10s\n',
@@ -133,32 +141,92 @@ void main() {
       final source = fixtures[code];
       expect(source, isNotNull, reason: '$code has no fixture');
       final report = read(source!, filename: 'fixture.chain');
-      expect(report.findings.map((f) => f.ruleCode), contains(code),
-          reason: 'produced ${hits(report)}');
+      expect(
+        report.findings.map((f) => f.ruleCode),
+        contains(code),
+        reason: 'produced ${hits(report)}',
+      );
+    }
+  });
+
+  // Parity with TestAnalyse_AFactorBelowOneShrinksTheWaitsAndTheFindingSaysSo.
+  //
+  // A factor BELOW one shrinks the waits rather than holding them at the base,
+  // so the detail must name the waits the working prints, not the base delay.
+  test('a factor below one shrinks the waits and the finding says so', () {
+    final cases = <Map<String, Object>>[
+      <String, Object>{
+        'line': 'a timeout=60s attempts=4 base=4s factor=0.5 jitter=full\n',
+        'working': '4.000s + 2.000s + 1.000s',
+        'want': <String>['factor is 0.5', '4.000s, 2.000s, 1.000s', 'shrinks'],
+        'absent': <String>['all 3 waits are 4.000s', 'never grows'],
+      },
+      <String, Object>{
+        'line': 'b timeout=60s attempts=3 base=4s factor=0 jitter=full\n',
+        'working': '4.000s + 0.000s',
+        'want': <String>['factor is 0', '4.000s, 0.000s', 'shrinks'],
+        'absent': <String>['all 2 waits are 4.000s'],
+      },
+      <String, Object>{
+        'line': 'c timeout=60s attempts=4 base=4s factor=1 jitter=full\n',
+        'working': '4.000s + 4.000s + 4.000s',
+        'want': <String>[
+          'factor is 1',
+          'all 3 waits are 4.000s',
+          'never grows',
+        ],
+        'absent': <String>['shrinks'],
+      },
+      <String, Object>{
+        'line':
+            'd timeout=60s attempts=4 base=4s factor=0.5 cap=1s jitter=full\n',
+        'working': '1.000s + 1.000s + 1.000s',
+        'want': <String>['all 3 waits are 1.000s'],
+        'absent': <String>['4.000s'],
+      },
+    ];
+    for (final c in cases) {
+      final String line = c['line']! as String;
+      final report = read(line, filename: 'flat.chain');
+      final h = hop(report, line.substring(0, 1));
+      // The working under the findings prints the waits; the detail must agree
+      // with it, so the expected waits are checked against that term first.
+      final waits = h.terms.firstWhere(
+        (t) => t.label == 'waits between attempts',
+      );
+      expect(waits.working, c['working'], reason: line);
+      final f = report.findings.firstWhere(
+        (f) => f.ruleCode == RuleCodes.factorFlat,
+      );
+      for (final w in c['want']! as List<String>) {
+        expect(f.detail, contains(w), reason: line);
+      }
+      for (final a in c['absent']! as List<String>) {
+        expect(f.detail, isNot(contains(a)), reason: line);
+      }
     }
   });
 
   test('a retired rule reports nothing', () {
     final full = read(workedExample);
-    expect(full.findings.map((f) => f.ruleCode),
-        contains(RuleCodes.deadlineInverted));
-
-    final reduced = analyse(
-      workedExample,
-      'checkout.chain',
-      <Rule>[
-        for (final r in referenceRules)
-          r.code == RuleCodes.deadlineInverted
-              ? r.copyWith(active: false)
-              : r,
-      ],
-      CheckSettings.from(referenceSettings),
+    expect(
+      full.findings.map((f) => f.ruleCode),
+      contains(RuleCodes.deadlineInverted),
     );
-    expect(reduced.findings.map((f) => f.ruleCode),
-        isNot(contains(RuleCodes.deadlineInverted)));
-    expect(reduced.findings.map((f) => f.ruleCode),
-        contains(RuleCodes.childOutlives),
-        reason: 'retiring one rule silenced another');
+
+    final reduced = analyse(workedExample, 'checkout.chain', <Rule>[
+      for (final r in referenceRules)
+        r.code == RuleCodes.deadlineInverted ? r.copyWith(active: false) : r,
+    ], CheckSettings.from(referenceSettings));
+    expect(
+      reduced.findings.map((f) => f.ruleCode),
+      isNot(contains(RuleCodes.deadlineInverted)),
+    );
+    expect(
+      reduced.findings.map((f) => f.ruleCode),
+      contains(RuleCodes.childOutlives),
+      reason: 'retiring one rule silenced another',
+    );
   });
 
   group('degenerate inputs render a neutral state', () {
@@ -174,36 +242,48 @@ void main() {
     test('one hop and nothing under it', () {
       final report = read('only timeout=5s\n', filename: 'one.chain');
       expect(report.singleHop, isTrue);
-      expect(report.findings.map((f) => f.ruleCode),
-          isNot(contains(RuleCodes.deadlineInverted)));
+      expect(
+        report.findings.map((f) => f.ruleCode),
+        isNot(contains(RuleCodes.deadlineInverted)),
+      );
       expect(report.note, contains('no caller deadline'));
     });
 
     test('a hop with no timeout leaves its caller\'s demand unknown', () {
-      final report =
-          read('a timeout=1s\n  b attempts=3\n', filename: 'unknown.chain');
+      final report = read(
+        'a timeout=1s\n  b attempts=3\n',
+        filename: 'unknown.chain',
+      );
       final a = hop(report, 'a');
       expect(a.demandKnown, isFalse);
       expect(a.demandDisplay, Labels.unknown);
       expect(a.headroomKnown, isFalse);
-      expect(report.findings.map((f) => f.ruleCode),
-          isNot(contains(RuleCodes.deadlineInverted)));
-      expect(report.findings.map((f) => f.ruleCode),
-          contains(RuleCodes.noTimeout));
+      expect(
+        report.findings.map((f) => f.ruleCode),
+        isNot(contains(RuleCodes.deadlineInverted)),
+      );
+      expect(
+        report.findings.map((f) => f.ruleCode),
+        contains(RuleCodes.noTimeout),
+      );
     });
   });
 
   test('with no budget anywhere the second figure is an em-dash', () {
-    final report = read('a timeout=30s attempts=3\n  b timeout=1s attempts=3\n',
-        filename: 'nobudget.chain');
+    final report = read(
+      'a timeout=30s attempts=3\n  b timeout=1s attempts=3\n',
+      filename: 'nobudget.chain',
+    );
     expect(report.budgetDeclared, isFalse);
     expect(report.budgetedDisplay, Labels.unknown);
     expect(report.noBudgetNote, Labels.noBudget);
   });
 
   test('a budget never raises the ceiling', () {
-    final report =
-        read('a timeout=30s attempts=2 budget=envoy:500%\n', filename: 'w.chain');
+    final report = read(
+      'a timeout=30s attempts=2 budget=envoy:500%\n',
+      filename: 'w.chain',
+    );
     expect(report.leafCeilingDisplay, '2.00×');
     expect(report.budgetedDisplay, '2.00×');
   });
@@ -221,12 +301,13 @@ void main() {
     cases.forEach((suffix, expected) {
       test('jitter${suffix.isEmpty ? " unstated" : suffix}', () {
         final report = read(
-            'a timeout=30s attempts=4 base=100ms factor=2 cap=1s$suffix\n',
-            filename: 'jitter.chain');
-        final working = hop(report, 'a')
-            .terms
-            .firstWhere((t) => t.label == 'waits between attempts')
-            .working;
+          'a timeout=30s attempts=4 base=100ms factor=2 cap=1s$suffix\n',
+          filename: 'jitter.chain',
+        );
+        final working = hop(
+          report,
+          'a',
+        ).terms.firstWhere((t) => t.label == 'waits between attempts').working;
         expect(working, expected.join(' + '));
       });
     });
@@ -234,21 +315,26 @@ void main() {
 
   test('a fractional factor rounds up at every step', () {
     // 100ms, then 150, then 225, then 337.5 rounded up to 338.
-    final report = read('a timeout=60s attempts=5 base=100ms factor=1.5 jitter=full\n',
-        filename: 'frac.chain');
-    final working = hop(report, 'a')
-        .terms
-        .firstWhere((t) => t.label == 'waits between attempts')
-        .working;
+    final report = read(
+      'a timeout=60s attempts=5 base=100ms factor=1.5 jitter=full\n',
+      filename: 'frac.chain',
+    );
+    final working = hop(
+      report,
+      'a',
+    ).terms.firstWhere((t) => t.label == 'waits between attempts').working;
     expect(working, '0.100s + 0.150s + 0.225s + 0.338s');
   });
 
   test('the cap holds every wait down', () {
-    final report = read('a timeout=60s attempts=6 base=1s factor=10 cap=4s jitter=full\n',
-        filename: 'cap.chain');
-    final working = hop(report, 'a')
-        .terms
-        .firstWhere((t) => t.label == 'waits between attempts');
+    final report = read(
+      'a timeout=60s attempts=6 base=1s factor=10 cap=4s jitter=full\n',
+      filename: 'cap.chain',
+    );
+    final working = hop(
+      report,
+      'a',
+    ).terms.firstWhere((t) => t.label == 'waits between attempts');
     expect(working.working, '1.000s + 4.000s + 4.000s + 4.000s + 4.000s');
     expect(working.value, '17.000s');
   });

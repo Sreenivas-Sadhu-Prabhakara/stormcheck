@@ -442,6 +442,101 @@ func TestAnalyse_AFractionalFactorRoundsUp(t *testing.T) {
 	}
 }
 
+// SC-FACTOR-FLAT must describe the waits the report itself prints.
+//
+// A factor BELOW one does not hold every wait at the base: it shrinks them. A
+// finding that said otherwise would be contradicted by the working three lines
+// under it in the same report, so every wait the detail names is checked against
+// n.Delays here.
+func TestAnalyse_AFactorBelowOneShrinksTheWaitsAndTheFindingSaysSo(t *testing.T) {
+	tests := []struct {
+		name   string
+		line   string
+		delays []Millis
+		want   []string
+		absent []string
+	}{
+		{
+			// 4s, then half of it, then half again.
+			name:   "half",
+			line:   "a timeout=60s attempts=4 base=4s factor=0.5 jitter=full",
+			delays: []Millis{4000, 2000, 1000},
+			want:   []string{"factor is 0.5", "4.000s, 2.000s, 1.000s", "shrinks"},
+			absent: []string{"all 3 waits are 4.000s", "never grows"},
+		},
+		{
+			// A factor of nought drops the wait to nothing after the first.
+			name:   "zero",
+			line:   "b timeout=60s attempts=3 base=4s factor=0 jitter=full",
+			delays: []Millis{4000, 0},
+			want:   []string{"factor is 0", "4.000s, 0.000s", "shrinks"},
+			absent: []string{"all 2 waits are 4.000s"},
+		},
+		{
+			// Exactly one IS flat, and keeps the wording that says so.
+			name:   "one",
+			line:   "c timeout=60s attempts=4 base=4s factor=1 jitter=full",
+			delays: []Millis{4000, 4000, 4000},
+			want:   []string{"factor is 1", "all 3 waits are 4.000s", "never grows"},
+			absent: []string{"shrinks"},
+		},
+		{
+			// Held flat by a cap below the base rather than by the factor. The
+			// detail is built from the delays, so it says flat here too.
+			name:   "cappedFlat",
+			line:   "d timeout=60s attempts=4 base=4s factor=0.5 cap=1s jitter=full",
+			delays: []Millis{1000, 1000, 1000},
+			want:   []string{"all 3 waits are 1.000s"},
+			absent: []string{"4.000s"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := Analyse(chainFile(tc.line), "flat.chain", testRules(t), testSettings())
+			n := nodeNamed(t, rep, tc.line[:1])
+			if !reflect.DeepEqual(n.Delays, tc.delays) {
+				t.Fatalf("delays = %v, want %v", n.Delays, tc.delays)
+			}
+			f := findingAt(t, rep, RuleFactorFlat, 1)
+			for _, w := range tc.want {
+				if !strings.Contains(f.Detail, w) {
+					t.Errorf("detail %q does not mention %q", f.Detail, w)
+				}
+			}
+			for _, a := range tc.absent {
+				if strings.Contains(f.Detail, a) {
+					t.Errorf("detail %q still says %q, which the waits %v contradict", f.Detail, a, n.Delays)
+				}
+			}
+			// Whatever the detail names, the working must agree: every duration
+			// quoted in it is one the report actually computed.
+			if strings.Contains(f.Detail, "shrinks") {
+				for _, d := range n.Delays {
+					if !strings.Contains(f.Detail, FormatMillis(d)) {
+						t.Errorf("detail %q omits the wait %s", f.Detail, FormatMillis(d))
+					}
+				}
+			}
+		})
+	}
+}
+
+// A hop with more waits than the detail can list has the cut marked, rather than
+// a shortened list shown as if it were the whole one.
+func TestAnalyse_AShrinkingBackoffWithManyWaitsIsMarkedAsCut(t *testing.T) {
+	rep := Analyse(chainFile("a timeout=60s attempts=12 base=8s factor=0.5 jitter=full"),
+		"long.chain", testRules(t), testSettings())
+	f := findingAt(t, rep, RuleFactorFlat, 1)
+	if !strings.Contains(f.Detail, "…") {
+		t.Errorf("detail %q lists no cut mark", f.Detail)
+	}
+	n := nodeNamed(t, rep, "a")
+	last := FormatMillis(n.Delays[len(n.Delays)-1])
+	if !strings.Contains(f.Detail, last) {
+		t.Errorf("detail %q does not name the last wait %s", f.Detail, last)
+	}
+}
+
 // A budget can only lower a figure. Declaring a 500% budget on a hop that makes
 // two attempts does not make it make six.
 func TestAnalyse_ABudgetNeverRaisesTheCeiling(t *testing.T) {
