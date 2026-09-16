@@ -103,6 +103,9 @@ func (r Report) SummaryText() string {
 	if r.BudgetDeclared {
 		fmt.Fprintf(&b, "    with the budgets  %s at %s   (%s)\n",
 			FormatTimes(r.BudgetedCeilingBP), r.BudgetedCeilingPath, BudgetedLabel)
+		if r.BudgetedClamped {
+			fmt.Fprintf(&b, "                      that figure reached the largest multiplier this app carries and was held there\n")
+		}
 	} else if r.LeafCeilingBP > OneTimes {
 		fmt.Fprintf(&b, "    with the budgets  —   (%s)\n", NoBudgetNote)
 	}

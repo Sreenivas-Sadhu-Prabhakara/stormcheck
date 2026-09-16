@@ -426,6 +426,7 @@ class Report {
     required this.budgetedDisplay,
     required this.budgetedPath,
     required this.budgetedLabel,
+    required this.budgetedClamped,
     required this.budgetDeclared,
     required this.noBudgetNote,
     required this.empty,
@@ -452,6 +453,7 @@ class Report {
   final String budgetedDisplay;
   final String budgetedPath;
   final String budgetedLabel;
+  final bool budgetedClamped;
   final bool budgetDeclared;
   final String noBudgetNote;
   final bool empty;
@@ -482,6 +484,7 @@ class Report {
         budgetedDisplay: json['budgetedDisplay'] as String? ?? Labels.unknown,
         budgetedPath: json['budgetedPath'] as String? ?? '',
         budgetedLabel: json['budgetedLabel'] as String? ?? Labels.budgeted,
+        budgetedClamped: json['budgetedClamped'] as bool? ?? false,
         budgetDeclared: json['budgetDeclared'] as bool? ?? false,
         noBudgetNote: json['noBudgetNote'] as String? ?? Labels.noBudget,
         empty: json['empty'] as bool? ?? false,

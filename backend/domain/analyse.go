@@ -74,9 +74,10 @@ type NodeResult struct {
 	HeadroomMillis Millis
 	HeadroomKnown  bool
 
-	CeilingBP  int64
-	CeilingHit bool
-	BudgetedBP int64
+	CeilingBP   int64
+	CeilingHit  bool
+	BudgetedBP  int64
+	BudgetedHit bool
 
 	// SubtreeCeilingBP is the largest leaf ceiling reachable through this hop.
 	SubtreeCeilingBP int64
@@ -111,6 +112,7 @@ type Report struct {
 	// was not computed for. Both are meaningful only when BudgetDeclared is true.
 	BudgetedCeilingBP   int64
 	BudgetedCeilingPath string
+	BudgetedClamped     bool
 	BudgetDeclared      bool
 
 	// Neutral states. A report that could not be computed says so instead of
@@ -204,6 +206,7 @@ func Analyse(src, filename string, rules RuleSet, settings CheckSettings) Report
 		if n.BudgetedBP > rep.BudgetedCeilingBP {
 			rep.BudgetedCeilingBP = n.BudgetedBP
 			rep.BudgetedCeilingPath = n.Hop.Path()
+			rep.BudgetedClamped = n.BudgetedHit
 		}
 		if n.Hop.Budget != nil {
 			rep.BudgetDeclared = true
@@ -217,6 +220,7 @@ func Analyse(src, filename string, rules RuleSet, settings CheckSettings) Report
 	if !rep.BudgetDeclared {
 		rep.BudgetedCeilingBP = 0
 		rep.BudgetedCeilingPath = ""
+		rep.BudgetedClamped = false
 	}
 
 	if len(chain.Hops) == 1 {
@@ -359,12 +363,17 @@ func walkCeiling(h *Hop, ceiling, budgeted int64, out []NodeResult, index map[*H
 			effective = m
 		}
 	}
-	b, _ := MultiplyTimes(budgeted, effective)
+	// The clamp is carried, not dropped. A product that hit the largest
+	// multiplier this app carries is not the product, and printing it as though
+	// it were would be a ceiling smaller than the arithmetic gives — the one
+	// direction a ceiling must never be wrong in.
+	b, budgetHit := MultiplyTimes(budgeted, effective)
 
 	i := index[h]
 	out[i].CeilingBP = c
 	out[i].CeilingHit = hit
 	out[i].BudgetedBP = b
+	out[i].BudgetedHit = budgetHit
 	for _, child := range h.Children {
 		walkCeiling(child, c, b, out, index)
 	}

@@ -15,14 +15,21 @@
 #
 # The data-repro key forms:
 #
-#   rate:<code>:rate                  a rate card row's unit rate
-#   setting:<key>:value               a pricing setting's plain integer value
-#   job:<reference>:subtotal          a saved job's subtotal
-#   job:<reference>:total             a saved job's total
-#   job:<reference>:minimumCharge     the minimum charge that job was priced under
-#   job:<reference>:line<N>:amount    the Nth line's amount
-#   job:<reference>:line<N>:unitRate  the Nth line's unit rate
-#   job:<reference>:line<N>:billed    the Nth line's billed quantity
+#   run:<ref>:worstSpan            a kept reading's worst-case span
+#   run:<ref>:leafCeiling          its leaf fan-out ceiling
+#   run:<ref>:budgeted             the same with the declared budgets applied
+#   run:<ref>:findingCount         how many findings it carries
+#   run:<ref>:hopCount             how many hops it carries
+#   hop:<ref>:<name>:<field>       one hop of that reading, read again through
+#                                  the API: span, attemptsTotal, retryDelay,
+#                                  demand, headroom, ceiling, budgeted, timeout
+#   setting:<key>:value            a checker setting's plain integer value
+#   rule:<code>:tier               a rule's tier
+#   default:<code>:value           a defaults-corpus row's value
+#
+# The hop figures are not stored with the reading: they are produced by POSTing
+# the reading's own stored chain file back to /api/analyse, so the page is held
+# to what the program does today rather than to what was written down once.
 #
 # Usage:
 #   scripts/check_explainer.sh [--db PATH]
@@ -125,62 +132,101 @@ class ReproReader(HTMLParser):
 
 
 def normalise(value):
-    """Compare on the digits: the page prefixes a rupee sign, the API does not."""
-    return re.sub(r'[₹\s]', '', value)
+    """Compare on the characters that carry meaning, not on the whitespace an
+    HTML formatter is free to move around."""
+    return re.sub(r'\s+', '', value)
 
 
-rates = {r["code"]: r for r in get("/api/rates?includeRetired=true")["rates"]}
+def post(path, body):
+    data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(base + path, data=data,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.load(resp)
+
+
+rules = {r["code"]: r for r in get("/api/rules?includeRetired=true")["rules"]}
 settings = {s["key"]: s for s in get("/api/settings")["settings"]}
+defaults = {d["code"]: d for d in get("/api/defaults")["defaults"]}
 
-jobs = {}
-for summary in get("/api/jobs?limit=500")["jobs"]:
-    jobs[summary["reference"]] = get("/api/jobs/%d" % summary["id"])
+runs = {}
+reports = {}
+for summary in get("/api/runs?limit=500")["runs"]:
+    full = get("/api/runs/%d" % summary["id"])
+    runs[summary["reference"]] = full
+    # The hop figures come from reading the stored file again, not from a
+    # column: a page that quoted a stored figure would go on agreeing with
+    # itself after the arithmetic had changed underneath it.
+    reports[summary["reference"]] = post(
+        "/api/analyse",
+        {"filename": full["filename"], "source": full["sourceText"]})
+
+
+HOP_FIELDS = {
+    "span": "spanDisplay",
+    "attemptsTotal": "attemptsTotalDisplay",
+    "retryDelay": "retryDelayDisplay",
+    "demand": "demandDisplay",
+    "headroom": "headroomDisplay",
+    "ceiling": "ceilingDisplay",
+    "budgeted": "budgetedDisplay",
+    "timeout": "timeoutDisplay",
+}
+
+RUN_FIELDS = {
+    "worstSpan": "worstSpanDisplay",
+    "leafCeiling": "leafCeilingDisplay",
+    "budgeted": "budgetedDisplay",
+    "leafCeilingPath": "leafCeilingPath",
+}
 
 
 def resolve(key):
     """The live figure for one data-repro key, or a reason it has none."""
     parts = key.split(":")
-    if parts[0] == "rate" and len(parts) == 3 and parts[2] == "rate":
-        row = rates.get(parts[1])
+
+    if parts[0] == "rule" and len(parts) == 3 and parts[2] == "tier":
+        row = rules.get(parts[1])
         if row is None:
-            return None, "no rate card row with the code %r" % parts[1]
-        return row["rateDisplay"], None
+            return None, "no rule with the code %r" % parts[1]
+        return str(row["tier"]), None
 
     if parts[0] == "setting" and len(parts) == 3 and parts[2] == "value":
         row = settings.get(parts[1])
         if row is None:
-            return None, "no pricing setting with the key %r" % parts[1]
+            return None, "no setting with the key %r" % parts[1]
         return str(row["valueInt"]), None
 
-    if parts[0] == "job" and len(parts) >= 3:
-        job = jobs.get(parts[1])
-        if job is None:
-            return None, "no saved job with the reference %r" % parts[1]
-        if len(parts) == 3:
-            field = {
-                "subtotal": "subtotalDisplay",
-                "total": "totalDisplay",
-                "minimumCharge": "minimumChargeDisplay",
-            }.get(parts[2])
-            if field is None:
-                return None, "unknown job field %r" % parts[2]
-            return job[field], None
-        if len(parts) == 4 and parts[2].startswith("line"):
-            try:
-                n = int(parts[2][4:])
-            except ValueError:
-                return None, "unreadable line number in %r" % parts[2]
-            lines = job["lines"]
-            if n < 1 or n > len(lines):
-                return None, "job %s has no line %d" % (parts[1], n)
-            field = {
-                "amount": "amountDisplay",
-                "unitRate": "unitRateDisplay",
-                "billed": "billedDisplay",
-            }.get(parts[3])
-            if field is None:
-                return None, "unknown line field %r" % parts[3]
-            return lines[n - 1][field], None
+    if parts[0] == "default" and len(parts) == 3 and parts[2] == "value":
+        row = defaults.get(parts[1])
+        if row is None:
+            return None, "no corpus row with the code %r" % parts[1]
+        return row["value"], None
+
+    if parts[0] == "run" and len(parts) == 3:
+        run = runs.get(parts[1])
+        if run is None:
+            return None, "no kept reading with the reference %r" % parts[1]
+        if parts[2] == "findingCount":
+            return str(run["findingCount"]), None
+        if parts[2] == "hopCount":
+            return str(run["hopCount"]), None
+        field = RUN_FIELDS.get(parts[2])
+        if field is None:
+            return None, "unknown reading field %r" % parts[2]
+        return run[field], None
+
+    if parts[0] == "hop" and len(parts) == 4:
+        report = reports.get(parts[1])
+        if report is None:
+            return None, "no kept reading with the reference %r" % parts[1]
+        field = HOP_FIELDS.get(parts[3])
+        if field is None:
+            return None, "unknown hop field %r" % parts[3]
+        for node in report["nodes"]:
+            if node["name"] == parts[2]:
+                return node[field], None
+        return None, "reading %s has no hop named %r" % (parts[1], parts[2])
 
     return None, "the key names nothing this script knows how to look up"
 

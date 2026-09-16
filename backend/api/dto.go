@@ -331,6 +331,7 @@ type reportDTO struct {
 	BudgetedDisplay string `json:"budgetedDisplay"`
 	BudgetedPath    string `json:"budgetedPath"`
 	BudgetedLabel   string `json:"budgetedLabel"`
+	BudgetedClamped bool   `json:"budgetedClamped"`
 	BudgetDeclared  bool   `json:"budgetDeclared"`
 	NoBudgetNote    string `json:"noBudgetNote"`
 
@@ -367,11 +368,12 @@ func reportToDTO(r domain.Report) reportDTO {
 		CeilingLabel:       domain.CeilingLabel,
 		CeilingClamped:     r.CeilingClamped,
 
-		BudgetedBP:     r.BudgetedCeilingBP,
-		BudgetedPath:   r.BudgetedCeilingPath,
-		BudgetedLabel:  domain.BudgetedLabel,
-		BudgetDeclared: r.BudgetDeclared,
-		NoBudgetNote:   domain.NoBudgetNote,
+		BudgetedBP:      r.BudgetedCeilingBP,
+		BudgetedPath:    r.BudgetedCeilingPath,
+		BudgetedLabel:   domain.BudgetedLabel,
+		BudgetedClamped: r.BudgetedClamped,
+		BudgetDeclared:  r.BudgetDeclared,
+		NoBudgetNote:    domain.NoBudgetNote,
 
 		Empty: r.Empty, SingleHop: r.SingleHop, Note: r.Note,
 		Truncated: r.Truncated, TruncatedAt: r.TruncatedAt,

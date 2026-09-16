@@ -240,6 +240,10 @@ class _CheckScreenState extends State<CheckScreen> {
         value: report.budgetedDisplay,
         at: report.budgetDeclared ? report.budgetedPath : '',
         label: report.budgetDeclared ? report.budgetedLabel : report.noBudgetNote,
+        footnote: report.budgetedClamped
+            ? 'That figure reached the largest multiplier this app carries and '
+                'was held there.'
+            : '',
       ),
       const SizedBox(height: 20),
       Row(

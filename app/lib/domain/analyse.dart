@@ -556,6 +556,7 @@ class _Node {
   int ceilingBP = 0;
   bool ceilingHit = false;
   int budgetedBP = 0;
+  bool budgetedHit = false;
   int subtreeCeilingBP = 0;
 }
 
@@ -591,6 +592,7 @@ Report analyse(
       budgetedDisplay: Labels.unknown,
       budgetedPath: '',
       budgetedLabel: Labels.budgeted,
+      budgetedClamped: false,
       budgetDeclared: false,
       noBudgetNote: Labels.noBudget,
       empty: false,
@@ -623,6 +625,7 @@ Report analyse(
       budgetedDisplay: Labels.unknown,
       budgetedPath: '',
       budgetedLabel: Labels.budgeted,
+      budgetedClamped: false,
       budgetDeclared: false,
       noBudgetNote: Labels.noBudget,
       empty: true,
@@ -654,6 +657,7 @@ Report analyse(
   var ceilingClamped = false;
   var budgetedCeiling = 0;
   var budgetedPath = '';
+  var budgetedClamped = false;
   var budgetDeclared = false;
   for (final n in nodes) {
     if (n.hop.hasBudget) budgetDeclared = true;
@@ -666,11 +670,13 @@ Report analyse(
     if (n.budgetedBP > budgetedCeiling) {
       budgetedCeiling = n.budgetedBP;
       budgetedPath = n.hop.path;
+      budgetedClamped = n.budgetedHit;
     }
   }
   if (!budgetDeclared) {
     budgetedCeiling = 0;
     budgetedPath = '';
+    budgetedClamped = false;
   }
 
   var findings = _issueFindings(chain, active, settings, nodes);
@@ -719,6 +725,7 @@ Report analyse(
         budgetDeclared ? formatTimes(budgetedCeiling) : Labels.unknown,
     budgetedPath: budgetedPath,
     budgetedLabel: Labels.budgeted,
+    budgetedClamped: budgetedClamped,
     budgetDeclared: budgetDeclared,
     noBudgetNote: Labels.noBudget,
     empty: false,
@@ -780,11 +787,15 @@ List<_Node> _computeNodes(Chain chain) {
     if (h.hasBudget && h.budgetMultiplierBP < effective) {
       effective = h.budgetMultiplierBP;
     }
+    // The clamp is carried, not dropped: a product that hit the largest
+    // multiplier this app carries is not the product, and printing it as though
+    // it were would be a ceiling smaller than the arithmetic gives.
     final b = multiplyTimes(budgeted, effective);
     final n = byHop[h]!;
     n.ceilingBP = c.value;
     n.ceilingHit = c.clamped;
     n.budgetedBP = b.value;
+    n.budgetedHit = b.clamped;
     for (final child in h.children) {
       walk(child, c.value, b.value);
     }
