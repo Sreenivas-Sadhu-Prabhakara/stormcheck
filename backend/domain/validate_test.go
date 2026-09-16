@@ -5,176 +5,198 @@ import (
 	"testing"
 )
 
-func validJobInput(t *testing.T) JobInput {
-	t.Helper()
-	d := mustDate(t, "2026-01-06")
-	return JobInput{
-		Reference: "JOB-0001",
-		Title:     "A job",
-		Customer:  "A customer",
-		JobDate:   d,
-		Lines: []JobLineInput{
-			{RateCode: "labour_hour", QuantityMilli: 4500},
-		},
+func validRunInput() RunInput {
+	return RunInput{
+		Reference: "CHECKOUT-JAN",
+		Title:     "The checkout chain as of this morning",
+		Filename:  "checkout.chain",
+		RunDate:   Date{Year: 2026, Month: 1, Day: 12},
+		Source:    "gateway timeout=30s\n",
 	}
 }
 
-func TestJobInputValidate_Accepts(t *testing.T) {
-	if errs := validJobInput(t).Validate(); !errs.OK() {
-		t.Fatalf("a valid job was rejected: %v", errs)
+func TestRunInputValidate_AcceptsAWellFormedRun(t *testing.T) {
+	if errs := validRunInput().Validate(); !errs.OK() {
+		t.Errorf("a well-formed run was rejected: %v", errs)
 	}
 }
 
-func TestJobInputValidate_Rejects(t *testing.T) {
+// The sample marker is reserved in BOTH directions. The demo seed applies it to
+// every row it writes, and this stops anybody applying it to their own work —
+// without which a real chain saved as DEMO-CHECKOUT would be shown back to them
+// under a SAMPLE badge, which is a false statement about their own work.
+func TestRunInputValidate_TheSampleMarkerIsReserved(t *testing.T) {
+	for _, ref := range []string{"DEMO-0001", "demo-checkout", "Demo-x"} {
+		in := validRunInput()
+		in.Reference = ref
+		errs := in.Validate()
+		if errs.OK() {
+			t.Errorf("%q was accepted as somebody's own reference", ref)
+			continue
+		}
+		if !strings.Contains(errs["reference"], SampleReferencePrefix) {
+			t.Errorf("%q was rejected for the wrong reason: %q", ref, errs["reference"])
+		}
+	}
+}
+
+func TestRunInputValidate_RejectsEachFieldByName(t *testing.T) {
 	tests := []struct {
-		name      string
-		mutate    func(*JobInput)
-		wantField string
+		name  string
+		edit  func(*RunInput)
+		field string
 	}{
-		{"no reference", func(in *JobInput) { in.Reference = "" }, "reference"},
-		{"over-long reference", func(in *JobInput) { in.Reference = strings.Repeat("x", 41) }, "reference"},
-		// A real job must not be able to claim the sample marker: the interface
-		// labels anything carrying it SAMPLE, so accepting this would put a
-		// made-up badge on a genuine customer's quote.
-		{
-			"reference claiming the sample marker",
-			func(in *JobInput) { in.Reference = SampleReferencePrefix + "KITCHEN-JAN" },
-			"reference",
-		},
-		{
-			"reference claiming the sample marker in lower case",
-			func(in *JobInput) { in.Reference = strings.ToLower(SampleReferencePrefix) + "kitchen-jan" },
-			"reference",
-		},
-		{"no title", func(in *JobInput) { in.Title = "" }, "title"},
-		{"over-long title", func(in *JobInput) { in.Title = strings.Repeat("x", 121) }, "title"},
-		{"over-long customer", func(in *JobInput) { in.Customer = strings.Repeat("x", 121) }, "customer"},
-		{"over-long notes", func(in *JobInput) { in.Notes = strings.Repeat("x", 2001) }, "notes"},
-		{"no job date", func(in *JobInput) { in.JobDate = Date{} }, "jobDate"},
-		{"no lines", func(in *JobInput) { in.Lines = nil }, "lines"},
-		{
-			"too many lines",
-			func(in *JobInput) {
-				in.Lines = make([]JobLineInput, MaxJobLines+1)
-				for i := range in.Lines {
-					in.Lines[i] = JobLineInput{RateCode: "r" + string(rune('a'+i%26)) + string(rune('a'+i/26)), QuantityMilli: 1000}
-				}
-			},
-			"lines",
-		},
-		{"line with no rate code", func(in *JobInput) { in.Lines[0].RateCode = "" }, "lines[0].rateCode"},
-		{"line with a zero quantity", func(in *JobInput) { in.Lines[0].QuantityMilli = 0 }, "lines[0].quantityMilli"},
-		{"line with a negative quantity", func(in *JobInput) { in.Lines[0].QuantityMilli = -1 }, "lines[0].quantityMilli"},
-		{
-			"line with an absurd quantity",
-			func(in *JobInput) { in.Lines[0].QuantityMilli = MaxQuantityMilli + 1 },
-			"lines[0].quantityMilli",
-		},
-		{
-			"over-long line description",
-			func(in *JobInput) { in.Lines[0].Description = strings.Repeat("x", 201) },
-			"lines[0].description",
-		},
-		{
-			"the same rate on two lines",
-			func(in *JobInput) {
-				in.Lines = append(in.Lines, JobLineInput{RateCode: "labour_hour", QuantityMilli: 1000})
-			},
-			"lines[1].rateCode",
-		},
+		{"no reference", func(in *RunInput) { in.Reference = "" }, "reference"},
+		{"a reference far too long", func(in *RunInput) { in.Reference = strings.Repeat("x", 41) }, "reference"},
+		{"no title", func(in *RunInput) { in.Title = "" }, "title"},
+		{"no filename", func(in *RunInput) { in.Filename = "" }, "filename"},
+		{"no date", func(in *RunInput) { in.RunDate = Date{} }, "runDate"},
+		{"no chain file", func(in *RunInput) { in.Source = "" }, "source"},
+		{"a chain file larger than this app stores",
+			func(in *RunInput) { in.Source = strings.Repeat("x", MaxChainBytes+1) }, "source"},
 	}
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			in := validJobInput(t)
-			tc.mutate(&in)
+			in := validRunInput()
+			tc.edit(&in)
 			errs := in.Validate()
 			if errs.OK() {
-				t.Fatalf("expected a rejection on %q, got none", tc.wantField)
+				t.Fatal("this input was accepted")
 			}
-			if _, named := errs[tc.wantField]; !named {
-				t.Fatalf("expected a rejection naming %q, got %v", tc.wantField, errs)
+			if _, named := errs[tc.field]; !named {
+				t.Errorf("the rejection names %v, not %q", errs, tc.field)
 			}
 		})
 	}
 }
 
-func validRateUpdate() RateUpdate {
-	return RateUpdate{Label: "Labour, per hour", Unit: "hour", RatePaise: 25000,
-		MinQtyMilli: 1000, StepQtyMilli: 500, MaxQtyMilli: 12000}
-}
-
-func TestRateUpdateValidate(t *testing.T) {
-	if errs := validRateUpdate().Validate(); !errs.OK() {
-		t.Fatalf("a valid rate edit was rejected: %v", errs)
+func TestRuleUpdateValidate(t *testing.T) {
+	good := RuleUpdate{Title: "A hop's timeout covers what it calls.", Tier: 1,
+		Rationale: "why", LeavesOpen: "what it does not settle"}
+	if errs := good.Validate(); !errs.OK() {
+		t.Errorf("a well-formed rule edit was rejected: %v", errs)
 	}
 
 	tests := []struct {
-		name      string
-		mutate    func(*RateUpdate)
-		wantField string
+		name  string
+		edit  func(*RuleUpdate)
+		field string
 	}{
-		{"no label", func(u *RateUpdate) { u.Label = "" }, "label"},
-		{"over-long label", func(u *RateUpdate) { u.Label = strings.Repeat("x", 121) }, "label"},
-		{"no unit", func(u *RateUpdate) { u.Unit = "" }, "unit"},
-		{"over-long unit", func(u *RateUpdate) { u.Unit = strings.Repeat("x", 25) }, "unit"},
-		{"negative rate", func(u *RateUpdate) { u.RatePaise = -1 }, "ratePaise"},
-		{"absurd rate", func(u *RateUpdate) { u.RatePaise = MaxRatePaise + 1 }, "ratePaise"},
-		{"negative minimum", func(u *RateUpdate) { u.MinQtyMilli = -1 }, "minQtyMilli"},
-		{"zero step", func(u *RateUpdate) { u.StepQtyMilli = 0 }, "stepQtyMilli"},
-		{"negative step", func(u *RateUpdate) { u.StepQtyMilli = -500 }, "stepQtyMilli"},
-		{"maximum below minimum", func(u *RateUpdate) { u.MaxQtyMilli = 500 }, "maxQtyMilli"},
-		{"absurd maximum", func(u *RateUpdate) { u.MaxQtyMilli = MaxQuantityMilli + 1 }, "maxQtyMilli"},
+		{"no title", func(u *RuleUpdate) { u.Title = "" }, "title"},
+		{"a tier below the scale", func(u *RuleUpdate) { u.Tier = 0 }, "tier"},
+		{"a tier above the scale", func(u *RuleUpdate) { u.Tier = 5 }, "tier"},
+		{"no reason", func(u *RuleUpdate) { u.Rationale = "" }, "rationale"},
+		// A finding with nothing written here claims to settle more than it
+		// does, so the field is required rather than optional.
+		{"nothing left open", func(u *RuleUpdate) { u.LeavesOpen = "" }, "leavesOpen"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			u := validRateUpdate()
-			tc.mutate(&u)
+			u := good
+			tc.edit(&u)
 			errs := u.Validate()
-			if _, named := errs[tc.wantField]; !named {
-				t.Fatalf("expected a rejection naming %q, got %v", tc.wantField, errs)
+			if _, named := errs[tc.field]; !named {
+				t.Errorf("the rejection names %v, not %q", errs, tc.field)
 			}
 		})
 	}
 }
 
-// A label exactly at the limit in multi-byte characters must be accepted: the
-// column constraint counts characters, so counting bytes here would reject a
-// Devanagari label the database would have taken.
-func TestRateUpdateValidate_CountsCharactersNotBytes(t *testing.T) {
-	u := validRateUpdate()
-	u.Label = strings.Repeat("क", 120)
-	if errs := u.Validate(); !errs.OK() {
-		t.Fatalf("a 120-character label was rejected: %v", errs)
-	}
-	u.Label = strings.Repeat("क", 121)
-	if errs := u.Validate(); errs.OK() {
-		t.Fatal("a 121-character label was accepted")
+func validDefault() ClientDefaultUpdate {
+	return ClientDefaultUpdate{
+		Component: "nginx", SettingName: "proxy_connect_timeout", Value: "60s",
+		DocQuote:   "proxy_connect_timeout 60s;",
+		DocURL:     "https://nginx.org/en/docs/http/ngx_http_proxy_module.html",
+		VerifiedOn: "2026-09-16", Note: "",
 	}
 }
 
-func TestFieldErrors(t *testing.T) {
-	errs := FieldErrors{}
-	if !errs.OK() {
-		t.Fatal("an empty FieldErrors is OK")
-	}
-	if err := errs.Err(); err != nil {
-		t.Fatalf("an empty FieldErrors must convert to a nil error, got %v", err)
+func TestClientDefaultUpdateValidate(t *testing.T) {
+	if errs := validDefault().Validate(); !errs.OK() {
+		t.Errorf("a well-formed corpus row was rejected: %v", errs)
 	}
 
-	errs.Add("b", "second")
-	errs.Add("a", "first")
-	errs.Add("a", "ignored, the first reason for a field wins")
-	if errs.OK() {
-		t.Fatal("a populated FieldErrors is not OK")
+	tests := []struct {
+		name  string
+		edit  func(*ClientDefaultUpdate)
+		field string
+	}{
+		{"no component", func(u *ClientDefaultUpdate) { u.Component = "" }, "component"},
+		{"no setting name", func(u *ClientDefaultUpdate) { u.SettingName = "" }, "settingName"},
+		{"no value", func(u *ClientDefaultUpdate) { u.Value = "" }, "value"},
+		// A row with no quote is a row nobody can check, which is the one thing
+		// a corpus must never ship.
+		{"no quote", func(u *ClientDefaultUpdate) { u.DocQuote = "" }, "docQuote"},
+		{"no page", func(u *ClientDefaultUpdate) { u.DocURL = "" }, "docURL"},
+		{"a page that is not a web address", func(u *ClientDefaultUpdate) { u.DocURL = "the manual" }, "docURL"},
+		{"no date", func(u *ClientDefaultUpdate) { u.VerifiedOn = "" }, "verifiedOn"},
+		// A shape check would let this through; ParseDate does not.
+		{"a month that does not exist", func(u *ClientDefaultUpdate) { u.VerifiedOn = "2026-13-01" }, "verifiedOn"},
+		{"a day that does not exist", func(u *ClientDefaultUpdate) { u.VerifiedOn = "2026-02-30" }, "verifiedOn"},
 	}
-	if errs["a"] != "first" {
-		t.Fatalf("a = %q, want the first reason recorded", errs["a"])
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			u := validDefault()
+			tc.edit(&u)
+			errs := u.Validate()
+			if _, named := errs[tc.field]; !named {
+				t.Errorf("the rejection names %v, not %q", errs, tc.field)
+			}
+		})
 	}
-	if got, want := errs.Error(), "a: first; b: second"; got != want {
-		t.Fatalf("Error() = %q, want %q", got, want)
+}
+
+func TestSettingUpdateValidate(t *testing.T) {
+	tests := []struct {
+		key   string
+		value int64
+		ok    bool
+	}{
+		{SettingMaxHops, 200, true},
+		{SettingMaxHops, 0, false},
+		{SettingMaxHops, 20000, false},
+		{SettingFanoutFlagBP, 80000, true},
+		// Below 1.00× every hop that retries at all would be reported, which is
+		// not a threshold.
+		{SettingFanoutFlagBP, 5000, false},
+		{SettingExcerptChars, 120, true},
+		{SettingExcerptChars, 5000, false},
 	}
-	if errs.Err() == nil {
-		t.Fatal("a populated FieldErrors must convert to a non-nil error")
+	for _, tc := range tests {
+		errs := SettingUpdate{ValueInt: tc.value}.Validate(tc.key)
+		if errs.OK() != tc.ok {
+			t.Errorf("%s = %d: accepted %v, want %v (%v)", tc.key, tc.value, errs.OK(), tc.ok, errs)
+		}
+	}
+}
+
+func TestSourceProvenance(t *testing.T) {
+	if !SourceSeed.IsDefault() || SourceUser.IsDefault() {
+		t.Error("provenance is the wrong way round")
+	}
+	if !SourceSeed.Valid() || !SourceUser.Valid() || Source("other").Valid() {
+		t.Error("Valid accepts something outside the two values")
+	}
+}
+
+func TestTierLabels(t *testing.T) {
+	tests := []struct {
+		tier Tier
+		want string
+		in   bool
+	}{
+		{1, "deadline", true},
+		{2, "setting", true},
+		{3, "habit", true},
+		{4, "syntax", true},
+		{9, "outside the four-step scale", false},
+	}
+	for _, tc := range tests {
+		if got := tc.tier.Label(); got != tc.want {
+			t.Errorf("Tier(%d).Label() = %q, want %q", tc.tier, got, tc.want)
+		}
+		if got := tc.tier.InScale(); got != tc.in {
+			t.Errorf("Tier(%d).InScale() = %v", tc.tier, got)
+		}
 	}
 }
