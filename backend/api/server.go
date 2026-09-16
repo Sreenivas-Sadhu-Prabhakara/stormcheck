@@ -53,16 +53,18 @@ func NewServer(store domain.Store, opts ...Option) http.Handler {
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/health", s.handleHealth)
-	api.HandleFunc("GET /api/rates", s.handleListRates)
-	api.HandleFunc("GET /api/rates/{code}", s.handleGetRate)
-	api.HandleFunc("PUT /api/rates/{code}", s.handleUpdateRate)
-	api.HandleFunc("PUT /api/rates/{code}/active", s.handleSetRateActive)
+	api.HandleFunc("GET /api/rules", s.handleListRules)
+	api.HandleFunc("GET /api/rules/{code}", s.handleGetRule)
+	api.HandleFunc("PUT /api/rules/{code}", s.handleUpdateRule)
+	api.HandleFunc("PUT /api/rules/{code}/active", s.handleSetRuleActive)
 	api.HandleFunc("GET /api/settings", s.handleListSettings)
 	api.HandleFunc("PUT /api/settings/{key}", s.handleUpdateSetting)
-	api.HandleFunc("POST /api/quotes/estimate", s.handleEstimate)
-	api.HandleFunc("GET /api/jobs", s.handleListJobs)
-	api.HandleFunc("POST /api/jobs", s.handleCreateJob)
-	api.HandleFunc("GET /api/jobs/{id}", s.handleGetJob)
+	api.HandleFunc("GET /api/defaults", s.handleListDefaults)
+	api.HandleFunc("PUT /api/defaults/{code}", s.handleUpdateDefault)
+	api.HandleFunc("POST /api/analyse", s.handleAnalyse)
+	api.HandleFunc("GET /api/runs", s.handleListRuns)
+	api.HandleFunc("POST /api/runs", s.handleCreateRun)
+	api.HandleFunc("GET /api/runs/{id}", s.handleGetRun)
 
 	// Everything under /api/ is answered in JSON, including the two failures
 	// net/http answers in plain text: an unknown path and a method that is not
@@ -174,7 +176,7 @@ func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, op stri
 	case errors.Is(err, domain.ErrNotFound):
 		writeError(w, http.StatusNotFound, "request", "not found")
 	case errors.Is(err, domain.ErrDuplicate):
-		writeError(w, http.StatusConflict, "reference", "a job with this reference already exists")
+		writeError(w, http.StatusConflict, "reference", "a saved run with this reference already exists")
 	default:
 		s.logger.Error("store call failed", "op", op, "path", r.URL.Path, "err", err)
 		writeError(w, http.StatusInternalServerError, "request", "the request could not be completed")
@@ -185,8 +187,8 @@ func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, op stri
 
 // decodeJSON reads exactly one JSON object into dst.
 //
-// Unknown fields are rejected rather than ignored: a client sending
-// "quantityMili" should be told it was misspelled, not quoted a price of zero.
+// Unknown fields are rejected rather than ignored: a client sending "attemps"
+// should be told it was misspelled, not handed a report built on one attempt.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	dec := json.NewDecoder(r.Body)

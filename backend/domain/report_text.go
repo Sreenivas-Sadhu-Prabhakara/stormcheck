@@ -74,7 +74,7 @@ func (r Report) WorkingText() string {
 		n := &r.Nodes[i]
 		fmt.Fprintf(&b, "    %s%s   (line %d)\n", strings.Repeat("  ", n.Hop.Depth), n.Hop.Name, n.Hop.Line)
 		for _, t := range n.Terms {
-			fmt.Fprintf(&b, "    %s  %-22s %-44s = %s\n",
+			fmt.Fprintf(&b, "    %s  %-24s %-44s = %s\n",
 				strings.Repeat("  ", n.Hop.Depth), t.Label, t.Working, t.Value)
 		}
 	}

@@ -4,109 +4,125 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/Sreenivas-Sadhu-Prabhakara/stormcheck/backend/domain"
 )
 
-// fakeStore is an in-memory domain.Store. The handler tests run against it, so
-// they need no Postgres: that is what declaring the interface in the domain
-// buys. The pgx implementation is tested separately, against a real database.
+// fakeStore is an in-memory domain.Store.
+//
+// The handlers are tested against this rather than against SQLite, which is the
+// point of the interface being declared in the domain: the HTTP layer can be
+// exercised with no database at all, and a test that fails here has found a
+// problem in the HTTP layer rather than in a query.
 type fakeStore struct {
-	rates    map[string]domain.Rate
+	rules    map[string]domain.Rule
 	settings map[string]domain.Setting
-	jobs     map[int64]domain.Job
+	defaults map[string]domain.ClientDefault
+	runs     map[int64]domain.Run
 	nextID   int64
 
-	// failWith, when set, is returned by every method, so the handlers' 500
-	// path can be exercised.
 	failWith error
 }
 
-var _ domain.Store = (*fakeStore)(nil)
-
 func newFakeStore() *fakeStore {
 	f := &fakeStore{
-		rates:    map[string]domain.Rate{},
+		rules:    map[string]domain.Rule{},
 		settings: map[string]domain.Setting{},
-		jobs:     map[int64]domain.Job{},
+		defaults: map[string]domain.ClientDefault{},
+		runs:     map[int64]domain.Run{},
 		nextID:   1,
 	}
-	// The same values db/seed/reference.sql ships, so the handler tests and the
-	// seed cannot disagree about what a fresh install looks like.
-	for _, r := range []domain.Rate{
-		{Code: "labour_hour", Label: "Labour, per hour", Unit: "hour", RatePaise: 25000,
-			MinQtyMilli: 1000, StepQtyMilli: 500, MaxQtyMilli: 12000, Active: true, Source: domain.SourceSeed},
-		{Code: "material_sheet", Label: "Sheet material", Unit: "sheet", RatePaise: 120000,
-			MinQtyMilli: 1000, StepQtyMilli: 1000, MaxQtyMilli: 100000, Active: true, Source: domain.SourceSeed},
-		{Code: "edge_finish_ft", Label: "Edge finishing, per running foot", Unit: "running ft", RatePaise: 4000,
-			MinQtyMilli: 1000, StepQtyMilli: 1000, MaxQtyMilli: 500000, Active: true, Source: domain.SourceSeed},
-		{Code: "retired_rate", Label: "Something no longer offered", Unit: "job", RatePaise: 10000,
-			MinQtyMilli: 1000, StepQtyMilli: 1000, MaxQtyMilli: 1000, Active: false, Source: domain.SourceUser},
-	} {
-		f.rates[r.Code] = r
+	tiers := map[string]domain.Tier{
+		domain.RuleNoFields: 4, domain.RuleBareField: 4, domain.RuleUnknownKey: 4,
+		domain.RuleDuplicateKey: 4, domain.RuleBadDuration: 4, domain.RuleBadNumber: 4,
+		domain.RuleIndent: 4, domain.RuleNoTimeout: 4,
+		domain.RuleDeadlineInverted: 1, domain.RuleChildOutlives: 1,
+		domain.RuleZeroHeadroom: 2, domain.RuleCapBelowBase: 2, domain.RuleNoBudget: 2,
+		domain.RuleNoJitter: 3, domain.RuleFactorFlat: 3, domain.RuleCapNeverUsed: 3,
+	}
+	id := int64(1)
+	for _, code := range domain.AllRuleCodes() {
+		f.rules[code] = domain.Rule{
+			ID: id, Code: code, Title: "rule " + code, Tier: tiers[code],
+			Rationale: "why " + code, LeavesOpen: "what " + code + " does not settle",
+			Active: true, Source: domain.SourceSeed,
+		}
+		id++
 	}
 	for _, s := range []domain.Setting{
-		{Key: domain.SettingMinimumJobChargePaise, Label: "Minimum charge for any job", Unit: "paise",
-			ValueInt: 50000, Source: domain.SourceSeed},
-		{Key: domain.SettingQuoteValidityDays, Label: "Days a quoted price stays valid", Unit: "days",
-			ValueInt: 30, Source: domain.SourceSeed},
+		{Key: domain.SettingMaxHops, Label: "Most hops one chain file carries", Unit: "hops", ValueInt: 200},
+		{Key: domain.SettingMaxFindings, Label: "Most findings one report carries", Unit: "findings", ValueInt: 500},
+		{Key: domain.SettingMaxFileBytes, Label: "Largest chain file this app will read", Unit: "bytes", ValueInt: 200000},
+		{Key: domain.SettingExcerptChars, Label: "How much of a hop line is quoted back", Unit: "characters", ValueInt: 120},
+		{Key: domain.SettingFanoutFlagBP, Label: "Fan-out at which an unbudgeted retry is reported", Unit: "basis points", ValueInt: 80000},
 	} {
+		s.ID = id
+		s.Source = domain.SourceSeed
 		f.settings[s.Key] = s
+		id++
+	}
+	f.defaults["nginx.proxy_connect_timeout"] = domain.ClientDefault{
+		ID: id, Code: "nginx.proxy_connect_timeout", Component: "nginx",
+		SettingName: "proxy_connect_timeout", Value: "60s",
+		DocQuote:   "proxy_connect_timeout 60s;",
+		DocURL:     "https://nginx.org/en/docs/http/ngx_http_proxy_module.html",
+		VerifiedOn: "2026-09-16", Source: domain.SourceSeed,
 	}
 	return f
 }
 
-func (f *fakeStore) ListRates(_ context.Context, _ int64, includeInactive bool) ([]domain.Rate, error) {
+func (f *fakeStore) ListRules(_ context.Context, _ int64, includeRetired bool) ([]domain.Rule, error) {
 	if f.failWith != nil {
 		return nil, f.failWith
 	}
-	out := []domain.Rate{}
-	for _, r := range f.rates {
-		if r.Active || includeInactive {
-			out = append(out, r)
+	out := []domain.Rule{}
+	for _, r := range f.rules {
+		if !r.Active && !includeRetired {
+			continue
 		}
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
 	return out, nil
 }
 
-func (f *fakeStore) GetRate(_ context.Context, _ int64, code string) (domain.Rate, error) {
+func (f *fakeStore) GetRule(_ context.Context, _ int64, code string) (domain.Rule, error) {
 	if f.failWith != nil {
-		return domain.Rate{}, f.failWith
+		return domain.Rule{}, f.failWith
 	}
-	r, ok := f.rates[code]
+	r, ok := f.rules[code]
 	if !ok {
-		return domain.Rate{}, fmt.Errorf("get rate: %w", domain.ErrNotFound)
+		return domain.Rule{}, fmt.Errorf("get rule: %w", domain.ErrNotFound)
 	}
 	return r, nil
 }
 
-func (f *fakeStore) UpdateRate(_ context.Context, _ int64, code string, in domain.RateUpdate) (domain.Rate, error) {
+func (f *fakeStore) UpdateRule(_ context.Context, _ int64, code string, in domain.RuleUpdate) (domain.Rule, error) {
 	if f.failWith != nil {
-		return domain.Rate{}, f.failWith
+		return domain.Rule{}, f.failWith
 	}
-	r, ok := f.rates[code]
+	r, ok := f.rules[code]
 	if !ok {
-		return domain.Rate{}, fmt.Errorf("update rate: %w", domain.ErrNotFound)
+		return domain.Rule{}, fmt.Errorf("update rule: %w", domain.ErrNotFound)
 	}
-	r.Label, r.Unit, r.RatePaise = in.Label, in.Unit, in.RatePaise
-	r.MinQtyMilli, r.StepQtyMilli, r.MaxQtyMilli = in.MinQtyMilli, in.StepQtyMilli, in.MaxQtyMilli
+	r.Title, r.Tier, r.Rationale, r.LeavesOpen = in.Title, in.Tier, in.Rationale, in.LeavesOpen
 	r.Source = domain.SourceUser
-	f.rates[code] = r
+	f.rules[code] = r
 	return r, nil
 }
 
-func (f *fakeStore) SetRateActive(_ context.Context, _ int64, code string, active bool) (domain.Rate, error) {
+func (f *fakeStore) SetRuleActive(_ context.Context, _ int64, code string, active bool) (domain.Rule, error) {
 	if f.failWith != nil {
-		return domain.Rate{}, f.failWith
+		return domain.Rule{}, f.failWith
 	}
-	r, ok := f.rates[code]
+	r, ok := f.rules[code]
 	if !ok {
-		return domain.Rate{}, fmt.Errorf("set rate active: %w", domain.ErrNotFound)
+		return domain.Rule{}, fmt.Errorf("set rule active: %w", domain.ErrNotFound)
 	}
 	r.Active = active
 	r.Source = domain.SourceUser
-	f.rates[code] = r
+	f.rules[code] = r
 	return r, nil
 }
 
@@ -136,14 +152,40 @@ func (f *fakeStore) UpdateSetting(_ context.Context, _ int64, key string, valueI
 	return s, nil
 }
 
-func (f *fakeStore) ListJobs(_ context.Context, _ int64, limit int) ([]domain.Job, error) {
+func (f *fakeStore) ListClientDefaults(_ context.Context, _ int64) ([]domain.ClientDefault, error) {
 	if f.failWith != nil {
 		return nil, f.failWith
 	}
-	out := []domain.Job{}
-	for _, j := range f.jobs {
-		j.Lines = nil
-		out = append(out, j)
+	out := []domain.ClientDefault{}
+	for _, d := range f.defaults {
+		out = append(out, d)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Code < out[j].Code })
+	return out, nil
+}
+
+func (f *fakeStore) UpdateClientDefault(_ context.Context, _ int64, code string, in domain.ClientDefaultUpdate) (domain.ClientDefault, error) {
+	if f.failWith != nil {
+		return domain.ClientDefault{}, f.failWith
+	}
+	d, ok := f.defaults[code]
+	if !ok {
+		return domain.ClientDefault{}, fmt.Errorf("update default: %w", domain.ErrNotFound)
+	}
+	d.Component, d.SettingName, d.Value = in.Component, in.SettingName, in.Value
+	d.DocQuote, d.DocURL, d.VerifiedOn, d.Note = in.DocQuote, in.DocURL, in.VerifiedOn, in.Note
+	d.Source = domain.SourceUser
+	f.defaults[code] = d
+	return d, nil
+}
+
+func (f *fakeStore) ListRuns(_ context.Context, _ int64, limit int) ([]domain.Run, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	out := []domain.Run{}
+	for _, r := range f.runs {
+		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	if limit > 0 && len(out) > limit {
@@ -152,46 +194,36 @@ func (f *fakeStore) ListJobs(_ context.Context, _ int64, limit int) ([]domain.Jo
 	return out, nil
 }
 
-func (f *fakeStore) GetJob(_ context.Context, _ int64, id int64) (domain.Job, error) {
+func (f *fakeStore) GetRun(_ context.Context, _ int64, id int64) (domain.Run, error) {
 	if f.failWith != nil {
-		return domain.Job{}, f.failWith
+		return domain.Run{}, f.failWith
 	}
-	j, ok := f.jobs[id]
+	r, ok := f.runs[id]
 	if !ok {
-		return domain.Job{}, fmt.Errorf("get job: %w", domain.ErrNotFound)
+		return domain.Run{}, fmt.Errorf("get run: %w", domain.ErrNotFound)
 	}
-	return j, nil
+	return r, nil
 }
 
-func (f *fakeStore) CreateJob(_ context.Context, _ int64, in domain.JobInput, quote domain.Quote) (domain.Job, error) {
+func (f *fakeStore) CreateRun(_ context.Context, _ int64, in domain.RunInput, report domain.Report) (domain.Run, error) {
 	if f.failWith != nil {
-		return domain.Job{}, f.failWith
+		return domain.Run{}, f.failWith
 	}
-	for _, j := range f.jobs {
-		if j.Reference == in.Reference {
-			return domain.Job{}, fmt.Errorf("create job: %w", domain.ErrDuplicate)
+	for _, r := range f.runs {
+		if strings.EqualFold(r.Reference, in.Reference) {
+			return domain.Run{}, fmt.Errorf("save run: %w", domain.ErrDuplicate)
 		}
 	}
-	job := domain.Job{
-		ID: f.nextID, Reference: in.Reference, Title: in.Title, Customer: in.Customer,
-		JobDate: in.JobDate, ValidUntil: quote.ValidUntil, Notes: in.Notes,
-		SubtotalPaise: quote.SubtotalPaise, MinimumChargePaise: quote.MinimumChargePaise,
-		MinimumApplied: quote.MinimumApplied, TotalPaise: quote.TotalPaise,
-		Source: domain.SourceUser,
+	run := domain.Run{
+		ID: f.nextID, Reference: in.Reference, Title: in.Title, Filename: in.Filename,
+		RunDate: in.RunDate, Source: in.Source,
+		LineCount: report.LineCount, HopCount: report.HopCount, FindingCount: len(report.Findings),
+		WorstSpanMillis: report.WorstSpanMillis, WorstSpanKnown: report.WorstSpanKnown,
+		LeafCeilingBP: report.LeafCeilingBP, LeafCeilingPath: report.LeafCeilingPath,
+		BudgetedBP: report.BudgetedCeilingBP, BudgetDeclared: report.BudgetDeclared,
+		Provenance: domain.SourceUser, Findings: report.Findings,
 	}
-	for _, l := range quote.Lines {
-		job.Lines = append(job.Lines, domain.JobLine{
-			LineNo: l.LineNo, RateCode: l.RateCode, Description: l.Description, Unit: l.Unit,
-			QuantityMilli: l.QuantityMilli, BilledQuantityMilli: l.BilledQuantityMilli,
-			UnitRatePaise: l.UnitRatePaise, AmountPaise: l.AmountPaise,
-			MinimumApplied: l.MinimumApplied, RoundedUpToStep: l.RoundedUpToStep,
-			ClampedAtMaximum: l.ClampedAtMaximum,
-		})
-	}
-	f.jobs[job.ID] = job
 	f.nextID++
-	return job, nil
+	f.runs[run.ID] = run
+	return run, nil
 }
-
-// errStoreDown stands in for a driver failure.
-var errStoreDown = fmt.Errorf("the database is not reachable")

@@ -86,9 +86,9 @@ func (u ClientDefaultUpdate) Validate() FieldErrors {
 			"a row with no quote is a row nobody can check")
 	}
 	if n := utf8.RuneCountInString(u.DocURL); n < 1 || n > 300 {
-		errs.Add("docURL", "the page the quote is on must be between 1 and 300 characters")
+		errs.Add("docUrl", "the page the quote is on must be between 1 and 300 characters")
 	} else if !strings.HasPrefix(u.DocURL, "https://") && !strings.HasPrefix(u.DocURL, "http://") {
-		errs.Add("docURL", "the page must be a http:// or https:// address, so it can be opened and checked")
+		errs.Add("docUrl", "the page must be a http:// or https:// address, so it can be opened and checked")
 	}
 	if _, err := ParseDate(u.VerifiedOn); err != nil {
 		errs.Add("verifiedOn", "the day the page was last opened, as YYYY-MM-DD: "+err.Error())

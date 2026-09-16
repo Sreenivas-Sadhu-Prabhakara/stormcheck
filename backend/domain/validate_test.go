@@ -127,8 +127,8 @@ func TestClientDefaultUpdateValidate(t *testing.T) {
 		// A row with no quote is a row nobody can check, which is the one thing
 		// a corpus must never ship.
 		{"no quote", func(u *ClientDefaultUpdate) { u.DocQuote = "" }, "docQuote"},
-		{"no page", func(u *ClientDefaultUpdate) { u.DocURL = "" }, "docURL"},
-		{"a page that is not a web address", func(u *ClientDefaultUpdate) { u.DocURL = "the manual" }, "docURL"},
+		{"no page", func(u *ClientDefaultUpdate) { u.DocURL = "" }, "docUrl"},
+		{"a page that is not a web address", func(u *ClientDefaultUpdate) { u.DocURL = "the manual" }, "docUrl"},
 		{"no date", func(u *ClientDefaultUpdate) { u.VerifiedOn = "" }, "verifiedOn"},
 		// A shape check would let this through; ParseDate does not.
 		{"a month that does not exist", func(u *ClientDefaultUpdate) { u.VerifiedOn = "2026-13-01" }, "verifiedOn"},
