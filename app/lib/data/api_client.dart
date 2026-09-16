@@ -8,41 +8,47 @@ import '../domain/models.dart';
 /// db/seed/reference.sql and db/seed/demo.sql. The screens are identical in
 /// both; nothing above this line knows which one it has.
 abstract class ApiClient {
-  /// The rate card, ordered by code. Retired rows are included only when
+  /// The rule book, ordered by code. Retired rules are included only when
   /// [includeRetired] is true.
-  Future<List<Rate>> listRates({bool includeRetired = false});
+  Future<List<Rule>> listRules({bool includeRetired = false});
 
-  /// Replaces the editable fields of one rate. The write marks the row as the
-  /// shopkeeper's, permanently: the next reference seed will not touch it
-  /// again, and nothing anywhere sets a row back to a shipped default.
-  Future<Rate> updateRate(String code, RateUpdate update);
+  /// Replaces the editable fields of one rule. The write marks the row as the
+  /// reader's, permanently: the next reference seed will not touch it again,
+  /// and nothing anywhere sets a row back to a shipped default.
+  Future<Rule> updateRule(String code, RuleUpdate update);
 
-  /// Retires or restores one rate. Retiring is how a reference row is taken out
-  /// of use; deleting it would only invite the next reference seed to put it
-  /// back.
-  Future<Rate> setRateActive(String code, {required bool active});
+  /// Retires or restores one rule. A retired rule reports nothing at all, so
+  /// switching one off here stops its findings on the very next reading.
+  Future<Rule> setRuleActive(String code, {required bool active});
 
-  /// The whole-job pricing settings, ordered by key.
+  /// The checker's operational settings, ordered by key.
   Future<List<Setting>> listSettings();
 
-  /// Replaces one setting's value and marks the row as the shopkeeper's.
+  /// Replaces one setting's value and marks the row as the reader's.
   Future<Setting> updateSetting(String key, int valueInt);
 
-  /// Prices a job without saving it.
-  Future<Quote> estimate({
-    required String jobDate,
-    required List<LineDraft> lines,
-  });
+  /// The defaults corpus, ordered by code.
+  ///
+  /// Nothing in the arithmetic reads this. It is a prefilled starting point for
+  /// somebody writing a chain file, and every row carries the sentence it came
+  /// from and the page that sentence is on.
+  Future<List<ClientDefault>> listDefaults();
 
-  /// Saved jobs, newest first, without their lines. A [limit] of zero means the
-  /// service's own default.
-  Future<List<Job>> listJobs({int limit = 0});
+  /// Replaces one corpus row and marks it as the reader's.
+  Future<ClientDefault> updateDefault(String code, ClientDefaultUpdate update);
 
-  /// One saved job with its lines.
-  Future<Job> getJob(int id);
+  /// Reads a chain file without saving it.
+  Future<Report> analyse({required String filename, required String source});
 
-  /// Saves a job at the price it was quoted.
-  Future<Job> createJob(JobDraft draft);
+  /// Saved readings, newest first, without their findings. A [limit] of zero
+  /// means the service's own default.
+  Future<List<Run>> listRuns({int limit = 0});
+
+  /// One saved reading with its findings.
+  Future<Run> getRun(int id);
+
+  /// Reads a chain file and keeps the reading.
+  Future<Run> createRun(RunDraft draft);
 }
 
 /// A request the service refused.

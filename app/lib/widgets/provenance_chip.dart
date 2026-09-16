@@ -3,13 +3,12 @@ import 'package:flutter/material.dart';
 import '../domain/models.dart';
 import '../theme.dart';
 
-/// Says, on screen, whether a figure is still the value this app shipped with
-/// or a number the shopkeeper put there.
+/// Says, on screen, whether a row is still the wording this app shipped with or
+/// something the reader wrote.
 ///
 /// This is the reference-seed provenance rule surfacing in the interface. A
-/// shipped default is a placeholder with no source behind it, and presenting it
-/// next to an edited figure with no way to tell them apart would let a guess be
-/// read as research.
+/// shipped row is a starting point, and presenting it next to an edited one with
+/// no way to tell them apart would let a default be read as a decision.
 class ProvenanceChip extends StatelessWidget {
   const ProvenanceChip({required this.source, super.key});
 
@@ -18,11 +17,13 @@ class ProvenanceChip extends StatelessWidget {
   /// The words on the chip. They are also what the tests look for, so the
   /// wording cannot drift without a test noticing.
   static const String defaultLabel = 'Shipped default';
-  static const String ownLabel = 'Your figure';
+  static const String ownLabel = 'Yours';
 
-  /// The sentence under a default, spelled out rather than implied.
+  /// The sentence under a shipped rule or setting, spelled out rather than
+  /// implied. It cites nothing because there is nothing to cite: these are this
+  /// app's own judgments and its own round numbers.
   static const String defaultExplanation =
-      'Editable default, uncited — change it to your own rate.';
+      'Editable default, uncited — change it and it becomes yours.';
 
   @override
   Widget build(BuildContext context) {
@@ -70,8 +71,8 @@ class SampleDataBanner extends StatelessWidget {
   /// in shipped copy, so the banner now says where the rows came from and
   /// stops there.
   static const String message =
-      'SAMPLE DATA — the jobs marked ${Job.sampleReferencePrefix} are made up. '
-      'They are here because this copy was started with --seed=demo.';
+      'SAMPLE DATA — the readings marked ${Run.sampleReferencePrefix} are made '
+      'up. They are here because this copy was started with --seed=demo.';
 
   @override
   Widget build(BuildContext context) {

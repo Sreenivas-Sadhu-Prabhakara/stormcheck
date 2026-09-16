@@ -1,207 +1,138 @@
 import 'dart:convert';
-
-import 'package:http/http.dart' as http;
+import 'dart:io' show HttpClient, HttpClientResponse, ContentType;
 
 import '../domain/models.dart';
 import 'api_client.dart';
 
-/// Talks to the Go service.
+/// Talks to the Go service on localhost.
 ///
-/// The service serves this interface itself, so the default base URL is empty
-/// and every request is relative: the page is already on the right origin, and
-/// hard-coding a port would break the moment the server is started on another
-/// one.
+/// It uses dart:io's own HTTP client rather than a package, so the app has no
+/// dependency outside the SDK. The base address defaults to the one the binary
+/// listens on; nothing here reaches anything but that.
 class HttpApiClient implements ApiClient {
-  HttpApiClient({
-    String baseUrl = '',
-    http.Client? client,
-    this.profileId = 1,
-  })  : _baseUrl = _stripTrailingSlash(baseUrl),
-        _client = client ?? http.Client();
+  HttpApiClient({String baseUrl = 'http://127.0.0.1:8080', HttpClient? client})
+      : _base = Uri.parse(baseUrl),
+        _client = client ?? HttpClient();
 
-  final String _baseUrl;
-  final http.Client _client;
+  final Uri _base;
+  final HttpClient _client;
 
-  /// The profile every request is scoped to. A one-shop install runs one, but
-  /// it is always sent, because every query on the other side filters on it.
-  final int profileId;
+  Uri _uri(String path, [Map<String, String>? query]) =>
+      _base.replace(path: path, queryParameters: query);
 
-  static String _stripTrailingSlash(String s) =>
-      s.endsWith('/') ? s.substring(0, s.length - 1) : s;
-
-  Map<String, String> get _headers => <String, String>{
-        'Content-Type': 'application/json; charset=utf-8',
-        'Accept': 'application/json',
-        'X-Profile-Id': '$profileId',
-      };
-
-  Uri _uri(String path, [Map<String, String>? query]) => Uri.parse(
-        '$_baseUrl$path',
-      ).replace(queryParameters: query == null || query.isEmpty ? null : query);
-
-  @override
-  Future<List<Rate>> listRates({bool includeRetired = false}) async {
-    final body = await _send(
-      () => _client.get(
-        _uri('/api/rates', includeRetired ? {'includeRetired': 'true'} : null),
-        headers: _headers,
-      ),
-    );
-    final rates = body['rates'] as List<dynamic>? ?? <dynamic>[];
-    return rates
-        .map((r) => Rate.fromJson(r as Map<String, dynamic>))
-        .toList(growable: false);
+  Future<dynamic> _send(String method, Uri uri, [Object? body]) async {
+    late HttpClientResponse response;
+    try {
+      final request = await _client.openUrl(method, uri);
+      request.headers.contentType = ContentType.json;
+      if (body != null) {
+        request.write(jsonEncode(body));
+      }
+      response = await request.close();
+    } on Object catch (e) {
+      throw ApiException.unreachable(
+          'stormcheck is not answering on ${_base.host}:${_base.port} ($e). '
+          'Start it and try again.');
+    }
+    final text = await response.transform(utf8.decoder).join();
+    final decoded = text.isEmpty ? null : jsonDecode(text);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return decoded;
+    }
+    final errors = <String, String>{};
+    if (decoded is Map<String, dynamic> && decoded['errors'] is Map) {
+      (decoded['errors'] as Map).forEach((k, v) {
+        errors['$k'] = '$v';
+      });
+    }
+    if (errors.isEmpty) {
+      errors['request'] = 'the request was refused (${response.statusCode})';
+    }
+    throw ApiException(response.statusCode, errors);
   }
 
   @override
-  Future<Rate> updateRate(String code, RateUpdate update) async {
+  Future<List<Rule>> listRules({bool includeRetired = false}) async {
     final body = await _send(
-      () => _client.put(
-        _uri('/api/rates/${Uri.encodeComponent(code)}'),
-        headers: _headers,
-        body: jsonEncode(update.toJson()),
-      ),
-    );
-    return Rate.fromJson(body);
+      'GET',
+      _uri('/api/rules', includeRetired ? {'includeRetired': 'true'} : null),
+    ) as Map<String, dynamic>;
+    return (body['rules'] as List<dynamic>)
+        .map((e) => Rule.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   @override
-  Future<Rate> setRateActive(String code, {required bool active}) async {
+  Future<Rule> updateRule(String code, RuleUpdate update) async {
+    final body = await _send('PUT', _uri('/api/rules/$code'), update.toJson());
+    return Rule.fromJson(body as Map<String, dynamic>);
+  }
+
+  @override
+  Future<Rule> setRuleActive(String code, {required bool active}) async {
     final body = await _send(
-      () => _client.put(
-        _uri('/api/rates/${Uri.encodeComponent(code)}/active'),
-        headers: _headers,
-        body: jsonEncode(<String, dynamic>{'active': active}),
-      ),
-    );
-    return Rate.fromJson(body);
+        'PUT', _uri('/api/rules/$code/active'), <String, dynamic>{'active': active});
+    return Rule.fromJson(body as Map<String, dynamic>);
   }
 
   @override
   Future<List<Setting>> listSettings() async {
-    final body = await _send(
-      () => _client.get(_uri('/api/settings'), headers: _headers),
-    );
-    final settings = body['settings'] as List<dynamic>? ?? <dynamic>[];
-    return settings
-        .map((s) => Setting.fromJson(s as Map<String, dynamic>))
-        .toList(growable: false);
+    final body = await _send('GET', _uri('/api/settings')) as Map<String, dynamic>;
+    return (body['settings'] as List<dynamic>)
+        .map((e) => Setting.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   @override
   Future<Setting> updateSetting(String key, int valueInt) async {
     final body = await _send(
-      () => _client.put(
-        _uri('/api/settings/${Uri.encodeComponent(key)}'),
-        headers: _headers,
-        body: jsonEncode(<String, dynamic>{'valueInt': valueInt}),
-      ),
-    );
-    return Setting.fromJson(body);
+        'PUT', _uri('/api/settings/$key'), <String, dynamic>{'valueInt': valueInt});
+    return Setting.fromJson(body as Map<String, dynamic>);
   }
 
   @override
-  Future<Quote> estimate({
-    required String jobDate,
-    required List<LineDraft> lines,
-  }) async {
-    final body = await _send(
-      () => _client.post(
-        _uri('/api/quotes/estimate'),
-        headers: _headers,
-        body: jsonEncode(<String, dynamic>{
-          'jobDate': jobDate,
-          'lines': lines.map((l) => l.toJson()).toList(),
-        }),
-      ),
-    );
-    return Quote.fromJson(body);
+  Future<List<ClientDefault>> listDefaults() async {
+    final body = await _send('GET', _uri('/api/defaults')) as Map<String, dynamic>;
+    return (body['defaults'] as List<dynamic>)
+        .map((e) => ClientDefault.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   @override
-  Future<List<Job>> listJobs({int limit = 0}) async {
-    final body = await _send(
-      () => _client.get(
-        _uri('/api/jobs', limit > 0 ? {'limit': '$limit'} : null),
-        headers: _headers,
-      ),
-    );
-    final jobs = body['jobs'] as List<dynamic>? ?? <dynamic>[];
-    return jobs
-        .map((j) => Job.fromJson(j as Map<String, dynamic>))
-        .toList(growable: false);
+  Future<ClientDefault> updateDefault(
+      String code, ClientDefaultUpdate update) async {
+    final body =
+        await _send('PUT', _uri('/api/defaults/$code'), update.toJson());
+    return ClientDefault.fromJson(body as Map<String, dynamic>);
   }
 
   @override
-  Future<Job> getJob(int id) async {
-    final body = await _send(
-      () => _client.get(_uri('/api/jobs/$id'), headers: _headers),
-    );
-    return Job.fromJson(body);
+  Future<Report> analyse(
+      {required String filename, required String source}) async {
+    final body = await _send('POST', _uri('/api/analyse'),
+        <String, dynamic>{'filename': filename, 'source': source});
+    return Report.fromJson(body as Map<String, dynamic>);
   }
 
   @override
-  Future<Job> createJob(JobDraft draft) async {
-    final body = await _send(
-      () => _client.post(
-        _uri('/api/jobs'),
-        headers: _headers,
-        body: jsonEncode(draft.toJson()),
-      ),
-    );
-    return Job.fromJson(body);
+  Future<List<Run>> listRuns({int limit = 0}) async {
+    final body = await _send('GET',
+            _uri('/api/runs', limit > 0 ? {'limit': '$limit'} : null))
+        as Map<String, dynamic>;
+    return (body['runs'] as List<dynamic>)
+        .map((e) => Run.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
-  /// Runs one request and returns its decoded object, or throws an
-  /// [ApiException] carrying the service's field errors.
-  ///
-  /// A transport failure is reported as unreachable rather than as a status,
-  /// because the two mean different things to the person looking at the screen:
-  /// one says the shop's figures were refused, the other says the service is
-  /// not running.
-  Future<Map<String, dynamic>> _send(
-    Future<http.Response> Function() request,
-  ) async {
-    late final http.Response response;
-    try {
-      response = await request();
-    } on http.ClientException catch (e) {
-      throw ApiException.unreachable(
-        'The pricing service did not answer: ${e.message}',
-      );
-    } on FormatException catch (e) {
-      throw ApiException.unreachable(
-        'The pricing service address is not usable: ${e.message}',
-      );
-    }
-
-    final decoded = _decode(response);
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return decoded;
-    }
-    throw ApiException(response.statusCode, _fieldErrors(decoded));
+  @override
+  Future<Run> getRun(int id) async {
+    final body = await _send('GET', _uri('/api/runs/$id'));
+    return Run.fromJson(body as Map<String, dynamic>);
   }
 
-  Map<String, dynamic> _decode(http.Response response) {
-    if (response.body.isEmpty) {
-      return <String, dynamic>{};
-    }
-    try {
-      final decoded = jsonDecode(response.body);
-      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
-    } on FormatException {
-      return <String, dynamic>{};
-    }
-  }
-
-  /// Reads the `{"errors":{...}}` envelope every non-2xx response carries. A
-  /// response without one still produces a message, so a failure is never shown
-  /// as a blank.
-  Map<String, String> _fieldErrors(Map<String, dynamic> body) {
-    final errors = body['errors'];
-    if (errors is Map<String, dynamic> && errors.isNotEmpty) {
-      return errors.map((k, v) => MapEntry(k, '$v'));
-    }
-    return <String, String>{'request': 'The request could not be completed.'};
+  @override
+  Future<Run> createRun(RunDraft draft) async {
+    final body = await _send('POST', _uri('/api/runs'), draft.toJson());
+    return Run.fromJson(body as Map<String, dynamic>);
   }
 }

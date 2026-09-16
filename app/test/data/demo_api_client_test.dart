@@ -1,258 +1,198 @@
+import 'package:flutter_test/flutter_test.dart';
 import 'package:stormcheck_app/data/api_client.dart';
 import 'package:stormcheck_app/data/demo_api_client.dart';
-import 'package:stormcheck_app/domain/date.dart';
+import 'package:stormcheck_app/data/demo_seed.dart';
+import 'package:stormcheck_app/data/reference_seed.dart';
+import 'package:stormcheck_app/domain/analyse.dart';
 import 'package:stormcheck_app/domain/models.dart';
-import 'package:flutter_test/flutter_test.dart';
 
-/// The demo adapter stands in for the Go service in the browser build, so it
-/// has to keep the service's rules — above all the provenance rule, because a
-/// demo that shows a shipped placeholder as though it were the shop's own
-/// figure is the false claim the whole provenance mechanism exists to prevent.
+/// The browser demonstration's service, checked against the same rules the Go
+/// service is checked against. A demonstration that behaved differently from
+/// the product would be a claim about the product that nothing backs.
 void main() {
-  test('the rate card comes back ordered by code, retired rows excluded',
-      () async {
+  test('it ships the rule book, the settings and the corpus', () async {
     final client = DemoApiClient();
-    final rates = await client.listRates();
-    final codes = rates.map((r) => r.code).toList();
-    expect(codes, List<String>.from(codes)..sort());
-
-    await client.setRateActive('job_setup', active: false);
-    expect(
-      (await client.listRates()).map((r) => r.code),
-      isNot(contains('job_setup')),
-    );
-    expect(
-      (await client.listRates(includeRetired: true)).map((r) => r.code),
-      contains('job_setup'),
-    );
+    expect((await client.listRules()).length, referenceRules.length);
+    expect((await client.listSettings()).length, referenceSettings.length);
+    expect((await client.listDefaults()).length, referenceDefaults.length);
+    expect((await client.listRuns()).length, demoSamples.length);
   });
 
-  test('every seeded rate starts as a shipped default', () async {
-    final rates = await DemoApiClient().listRates();
-    expect(rates, isNotEmpty);
-    for (final rate in rates) {
-      expect(rate.source, Source.seed);
-      expect(rate.isDefault, isTrue);
+  test('every shipped row starts as a shipped default', () async {
+    final client = DemoApiClient();
+    for (final r in await client.listRules()) {
+      expect(r.source, Source.seed, reason: r.code);
+    }
+    for (final s in await client.listSettings()) {
+      expect(s.source, Source.seed, reason: s.key);
+    }
+    for (final d in await client.listDefaults()) {
+      expect(d.source, Source.seed, reason: d.code);
     }
   });
 
-  test('an edit flips one rate to the shopkeeper\'s own and leaves the rest',
+  test('a write flips provenance, permanently', () async {
+    final client = DemoApiClient();
+    final rule =
+        await client.setRuleActive(RuleCodes.noJitter, active: false);
+    expect(rule.source, Source.user);
+    expect(rule.active, isFalse);
+
+    // And a retired rule is out of the rule book the checker reads.
+    final report = await client.analyse(
+        filename: 'x.chain',
+        source: 'a timeout=30s attempts=2 base=1s jitter=none\n');
+    expect(report.findings.map((f) => f.ruleCode),
+        isNot(contains(RuleCodes.noJitter)));
+  });
+
+  test('a saved reading cannot take the sample marker', () async {
+    final client = DemoApiClient();
+    await expectLater(
+      client.createRun(RunDraft(
+        reference: '${Run.sampleReferencePrefix}MINE',
+        title: 't',
+        filename: 'f.chain',
+        runDate: '2026-02-01',
+        source: 'a timeout=1s\n',
+      )),
+      throwsA(isA<ApiException>()),
+    );
+  });
+
+  test('a reading can be kept and read back with its file', () async {
+    final client = DemoApiClient();
+    const source = 'gateway timeout=30s attempts=3\n  api timeout=1s attempts=3\n';
+    final run = await client.createRun(const RunDraft(
+      reference: 'CHAIN-1',
+      title: 'A kept reading',
+      filename: 'saved.chain',
+      runDate: '2026-02-01',
+      source: source,
+    ));
+    expect(run.isSample, isFalse);
+    final read = await client.getRun(run.id);
+    expect(read.sourceText, source);
+    expect(read.findings.length, run.findingCount);
+  });
+
+  test('the same reference twice is refused', () async {
+    final client = DemoApiClient();
+    const draft = RunDraft(
+      reference: 'CHAIN-1',
+      title: 't',
+      filename: 'f.chain',
+      runDate: '2026-02-01',
+      source: 'a timeout=1s\n',
+    );
+    await client.createRun(draft);
+    await expectLater(client.createRun(draft), throwsA(isA<ApiException>()));
+  });
+
+  test('a date that does not exist is refused, not accepted for its shape',
       () async {
     final client = DemoApiClient();
-    final before = await client.listRates();
-    final target = before.firstWhere((r) => r.code == 'labour_hour');
+    await expectLater(
+      client.createRun(const RunDraft(
+        reference: 'CHAIN-2',
+        title: 't',
+        filename: 'f.chain',
+        runDate: '2026-02-30',
+        source: 'a timeout=1s\n',
+      )),
+      throwsA(isA<ApiException>()),
+    );
+  });
 
-    final saved = await client.updateRate(
-      target.code,
-      RateUpdate(
-        label: target.label,
-        unit: target.unit,
-        ratePaise: 30000,
-        minQtyMilli: target.minQtyMilli,
-        stepQtyMilli: target.stepQtyMilli,
-        maxQtyMilli: target.maxQtyMilli,
+  test('a corpus row with no quote or no page is refused', () async {
+    final client = DemoApiClient();
+    const good = ClientDefaultUpdate(
+      component: 'nginx',
+      settingName: 'proxy_connect_timeout',
+      value: '75s',
+      docQuote: 'proxy_connect_timeout 75s;',
+      docUrl: 'https://nginx.org/en/docs/http/ngx_http_proxy_module.html',
+      verifiedOn: '2026-09-16',
+      note: '',
+    );
+    final ok =
+        await client.updateDefault('nginx.proxy_connect_timeout', good);
+    expect(ok.value, '75s');
+    expect(ok.source, Source.user);
+
+    for (final bad in <ClientDefaultUpdate>[
+      ClientDefaultUpdate(
+        component: good.component,
+        settingName: good.settingName,
+        value: good.value,
+        docQuote: '',
+        docUrl: good.docUrl,
+        verifiedOn: good.verifiedOn,
+        note: '',
       ),
-    );
-    expect(saved.ratePaise, 30000);
-    expect(saved.source, Source.user);
-    expect(saved.isDefault, isFalse);
-
-    final after = await client.listRates();
-    for (final rate in after) {
-      if (rate.code == 'labour_hour') {
-        expect(rate.source, Source.user);
-      } else {
-        expect(rate.source, Source.seed,
-            reason: 'editing one rate must not touch the provenance of '
-                'another');
-      }
+      ClientDefaultUpdate(
+        component: good.component,
+        settingName: good.settingName,
+        value: good.value,
+        docQuote: good.docQuote,
+        docUrl: 'the manual',
+        verifiedOn: good.verifiedOn,
+        note: '',
+      ),
+      ClientDefaultUpdate(
+        component: good.component,
+        settingName: good.settingName,
+        value: good.value,
+        docQuote: good.docQuote,
+        docUrl: good.docUrl,
+        verifiedOn: '2026-13-01',
+        note: '',
+      ),
+    ]) {
+      await expectLater(
+        client.updateDefault('nginx.proxy_connect_timeout', bad),
+        throwsA(isA<ApiException>()),
+      );
     }
   });
 
-  test('a setting edit flips only that setting', () async {
+  // The corpus is a table the arithmetic never reads. Rewriting every row of it
+  // must not move a single figure in a report.
+  test('rewriting the whole corpus moves no figure', () async {
     final client = DemoApiClient();
-    final saved = await client.updateSetting(settingMinimumJobChargePaise, 0);
-    expect(saved.valueInt, 0);
-    expect(saved.source, Source.user);
+    const source = 'gateway timeout=30s attempts=3\n  api timeout=1s attempts=3\n';
+    final before = await client.analyse(filename: 'x.chain', source: source);
 
-    final validity = (await client.listSettings())
-        .firstWhere((s) => s.key == settingQuoteValidityDays);
-    expect(validity.source, Source.seed);
-  });
-
-  test('provenance never goes back to a shipped default', () async {
-    final client = DemoApiClient();
-    final rate = (await client.listRates()).first;
-    final update = RateUpdate(
-      label: rate.label,
-      unit: rate.unit,
-      ratePaise: rate.ratePaise,
-      minQtyMilli: rate.minQtyMilli,
-      stepQtyMilli: rate.stepQtyMilli,
-      maxQtyMilli: rate.maxQtyMilli,
-    );
-    // Writing the shipped value back is still a write. There is no path that
-    // sets a row back to 'seed'.
-    final first = await client.updateRate(rate.code, update);
-    expect(first.source, Source.user);
-    final second = await client.updateRate(rate.code, update);
-    expect(second.source, Source.user);
-    final retired = await client.setRateActive(rate.code, active: false);
-    expect(retired.source, Source.user);
-  });
-
-  test('a rejected edit is reported against the field that was wrong',
-      () async {
-    final client = DemoApiClient();
-    try {
-      await client.updateRate(
-        'labour_hour',
-        const RateUpdate(
-          label: '',
-          unit: 'hour',
-          ratePaise: -1,
-          minQtyMilli: 1000,
-          stepQtyMilli: 0,
-          maxQtyMilli: 12000,
+    for (final row in await client.listDefaults()) {
+      await client.updateDefault(
+        row.code,
+        const ClientDefaultUpdate(
+          component: 'nonsense',
+          settingName: 'nonsense',
+          value: '999999h',
+          docQuote: 'nonsense',
+          docUrl: 'https://example.invalid/nonsense',
+          verifiedOn: '1999-01-01',
+          note: 'nonsense',
         ),
       );
-      fail('an invalid edit was accepted');
-    } on ApiException catch (e) {
-      expect(e.statusCode, 400);
-      expect(e.forField('label'), isNotNull);
-      expect(e.forField('ratePaise'), isNotNull);
-      expect(e.forField('stepQtyMilli'), isNotNull);
     }
 
-    // The refused edit changed nothing, including provenance.
-    final rate =
-        (await client.listRates()).firstWhere((r) => r.code == 'labour_hour');
-    expect(rate.source, Source.seed);
-    expect(rate.ratePaise, 25000);
+    final after = await client.analyse(filename: 'x.chain', source: source);
+    expect(after.worstSpanDisplay, before.worstSpanDisplay);
+    expect(after.leafCeilingDisplay, before.leafCeilingDisplay);
+    expect(after.budgetedDisplay, before.budgetedDisplay);
+    expect(after.findings.length, before.findings.length);
   });
 
-  test('the sample jobs are the ones db/seed/demo.sql inserts', () async {
-    final jobs = await DemoApiClient().listJobs();
-    expect(jobs.map((j) => j.reference),
-        containsAll(<String>['DEMO-0001', 'DEMO-0002', 'DEMO-0003']));
-    for (final job in jobs) {
-      expect(job.isSample, isTrue,
-          reason: 'a sample row that does not announce itself is a false '
-              'claim');
-    }
-    // Newest first, as the service orders them.
-    expect(jobs.first.reference, 'DEMO-0003');
-    // Lines belong to getJob.
-    expect(jobs.first.lines, isEmpty);
-    expect((await DemoApiClient().getJob(3)).lines, isNotEmpty);
-  });
-
-  test('a demo build with no sample data shows none', () async {
-    final client = DemoApiClient(withSampleJobs: false);
-    expect(await client.listJobs(), isEmpty);
-  });
-
-  test('an estimate prices against the seeded rate card', () async {
-    final quote = await DemoApiClient().estimate(
-      jobDate: '2026-01-06',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'material_sheet', description: '', quantityMilli: 3000),
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 4500),
-        LineDraft(
-            rateCode: 'edge_finish_ft', description: '', quantityMilli: 18000),
-      ],
-    );
-    expect(quote.ok, isTrue);
-    expect(quote.totalPaise, 544500);
-    expect(quote.validUntil.toString(), '2026-02-05');
-  });
-
-  test('an estimate with nothing billable gets the neutral note, not a price',
-      () async {
-    final quote = await DemoApiClient().estimate(
-      jobDate: '2026-01-06',
-      lines: const <LineDraft>[
-        LineDraft(rateCode: 'labour_hour', description: '', quantityMilli: 0),
-      ],
-    );
-    expect(quote.ok, isFalse);
-    expect(quote.totalPaise, 0);
-    expect(quote.note, isNotEmpty);
-  });
-
-  test('a saved job keeps the price it was quoted at', () async {
+  test('a rule edit that leaves nothing open is refused', () async {
     final client = DemoApiClient();
-    final saved = await client.createJob(JobDraft(
-      reference: 'JOB-1',
-      title: 'A gate',
-      customer: 'A customer',
-      jobDate: JobDate.tryParse('2026-01-06')!,
-      notes: '',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 4500),
-      ],
-    ));
-    expect(saved.totalPaise, 112500);
-
-    // Edit the rate afterwards: the saved job must not move.
-    await client.updateRate(
-      'labour_hour',
-      const RateUpdate(
-        label: 'Labour, per hour',
-        unit: 'hour',
-        ratePaise: 99900,
-        minQtyMilli: 1000,
-        stepQtyMilli: 500,
-        maxQtyMilli: 12000,
-      ),
+    await expectLater(
+      client.updateRule(
+          RuleCodes.noJitter,
+          const RuleUpdate(
+              title: 'x', tier: 1, rationale: 'y', leavesOpen: '')),
+      throwsA(isA<ApiException>()),
     );
-    final reread = await client.getJob(saved.id);
-    expect(reread.totalPaise, 112500);
-    expect(reread.lines.single.unitRatePaise, 25000);
-  });
-
-  test('a duplicate reference is refused against the reference field',
-      () async {
-    final client = DemoApiClient();
-    final draft = JobDraft(
-      reference: 'DEMO-0001',
-      title: 'A clash',
-      customer: '',
-      jobDate: JobDate.tryParse('2026-01-06')!,
-      notes: '',
-      lines: const <LineDraft>[
-        LineDraft(
-            rateCode: 'labour_hour', description: '', quantityMilli: 1000),
-      ],
-    );
-    try {
-      await client.createJob(draft);
-      fail('a duplicate reference was accepted');
-    } on ApiException catch (e) {
-      expect(e.forField('reference'), isNotNull);
-    }
-  });
-
-  test('a job naming a rate the shop does not have is refused', () async {
-    final client = DemoApiClient();
-    try {
-      await client.createJob(JobDraft(
-        reference: 'JOB-2',
-        title: 'A job',
-        customer: '',
-        jobDate: JobDate.tryParse('2026-01-06')!,
-        notes: '',
-        lines: const <LineDraft>[
-          LineDraft(
-              rateCode: 'no_such_rate', description: '', quantityMilli: 1000),
-        ],
-      ));
-      fail('a job on an unknown rate was accepted');
-    } on ApiException catch (e) {
-      expect(e.forField('lines[0].rateCode'), isNotNull);
-    }
   });
 }

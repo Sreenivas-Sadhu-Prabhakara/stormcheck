@@ -25,7 +25,7 @@ class AppPalette {
     required this.ownChipText,
     required this.sampleBannerBackground,
     required this.sampleBannerText,
-    required this.adjustedText,
+    required this.invertedText,
     required this.errorText,
     required this.border,
   });
@@ -54,8 +54,8 @@ class AppPalette {
   final Color sampleBannerBackground;
   final Color sampleBannerText;
 
-  /// The note on a line whose billed quantity is not the quantity asked for.
-  final Color adjustedText;
+  /// The note on a hop whose caller gives up before it can finish.
+  final Color invertedText;
   final Color errorText;
 
   /// Input outlines and dividers: a UI boundary, not text.
@@ -65,41 +65,41 @@ class AppPalette {
 /// The light palette.
 const AppPalette lightPalette = AppPalette(
   brightness: Brightness.light,
-  background: Color(0xFFF7F6F3),
+  background: Color(0xFFF4F5F8),
   surface: Color(0xFFFFFFFF),
-  onSurface: Color(0xFF16191D),
-  mutedText: Color(0xFF55606B),
-  primary: Color(0xFF14496F),
+  onSurface: Color(0xFF141922),
+  mutedText: Color(0xFF4F5A67),
+  primary: Color(0xFF3A2E82),
   onPrimary: Color(0xFFFFFFFF),
-  defaultChipBackground: Color(0xFFFBEED0),
-  defaultChipText: Color(0xFF6B4A00),
-  ownChipBackground: Color(0xFFDFEFE4),
-  ownChipText: Color(0xFF18542C),
-  sampleBannerBackground: Color(0xFFFBE7D2),
-  sampleBannerText: Color(0xFF6E3A05),
-  adjustedText: Color(0xFF7A4600),
-  errorText: Color(0xFF9B1C1C),
-  border: Color(0xFF7E868F),
+  defaultChipBackground: Color(0xFFEBE5FA),
+  defaultChipText: Color(0xFF3B2B77),
+  ownChipBackground: Color(0xFFDEEEE5),
+  ownChipText: Color(0xFF15502F),
+  sampleBannerBackground: Color(0xFFFCEBCE),
+  sampleBannerText: Color(0xFF6A4405),
+  invertedText: Color(0xFF9E2121),
+  errorText: Color(0xFF992020),
+  border: Color(0xFF767F8A),
 );
 
 /// The dark palette. Same names, same roles, independently checked.
 const AppPalette darkPalette = AppPalette(
   brightness: Brightness.dark,
-  background: Color(0xFF13171B),
-  surface: Color(0xFF1C2228),
-  onSurface: Color(0xFFEDF0F3),
-  mutedText: Color(0xFFAFB9C3),
-  primary: Color(0xFF8FBEE8),
-  onPrimary: Color(0xFF0D1319),
-  defaultChipBackground: Color(0xFF3C3116),
-  defaultChipText: Color(0xFFF3D398),
-  ownChipBackground: Color(0xFF16311F),
-  ownChipText: Color(0xFFA2DCB4),
-  sampleBannerBackground: Color(0xFF3B2A17),
-  sampleBannerText: Color(0xFFF5C795),
-  adjustedText: Color(0xFFF0BE85),
+  background: Color(0xFF111419),
+  surface: Color(0xFF1A1F27),
+  onSurface: Color(0xFFEAEEF4),
+  mutedText: Color(0xFFA9B4C0),
+  primary: Color(0xFFB6AAF2),
+  onPrimary: Color(0xFF15102F),
+  defaultChipBackground: Color(0xFF2C2552),
+  defaultChipText: Color(0xFFCFC4F8),
+  ownChipBackground: Color(0xFF13301E),
+  ownChipText: Color(0xFF9FDBB1),
+  sampleBannerBackground: Color(0xFF38290F),
+  sampleBannerText: Color(0xFFF2C68D),
+  invertedText: Color(0xFFF3A4A4),
   errorText: Color(0xFFF2A0A0),
-  border: Color(0xFF6B757F),
+  border: Color(0xFF69737E),
 );
 
 /// One foreground/background pairing the theme actually renders, with the WCAG
@@ -150,7 +150,7 @@ List<ContrastPairing> contrastPairings(AppPalette palette) => <ContrastPairing>[
           palette.ownChipBackground, wcagAaBodyText),
       ContrastPairing('sample banner text', palette.sampleBannerText,
           palette.sampleBannerBackground, wcagAaBodyText),
-      ContrastPairing('adjusted note on surface', palette.adjustedText,
+      ContrastPairing('inversion note on surface', palette.invertedText,
           palette.surface, wcagAaBodyText),
       ContrastPairing('error text on surface', palette.errorText,
           palette.surface, wcagAaBodyText),
@@ -188,10 +188,10 @@ double _relativeLuminance(Color c) {
 double _channel(double value) =>
     value <= 0.03928 ? value / 12.92 : math.pow((value + 0.055) / 1.055, 2.4).toDouble();
 
-/// The text style for any money or quantity column.
+/// The text style for any column of figures.
 ///
-/// Tabular figures, so a column of rupee amounts lines up on the decimal point
-/// and a figure cannot be misread because its digits are different widths.
+/// Tabular figures, so a column of spans lines up on the decimal point and a
+/// figure cannot be misread because its digits are different widths.
 const TextStyle figureStyle = TextStyle(
   fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
   fontWeight: FontWeight.w600,

@@ -27,9 +27,9 @@
 -- DIFFERENTLY BECAUSE OF IT.
 --
 -- check_rule is this app's own judgment about what is worth reporting. It cites
--- nothing and claims to cite nothing: the wording says what the arithmetic
--- found and what it does not settle, and every row carries the second of those
--- as well as the first.
+-- nothing and claims to cite nothing: the wording says what the arithmetic found
+-- and what it does not settle, and every row carries the second of those as well
+-- as the first.
 --
 -- analysis_setting is five round numbers picked so a report stays readable and a
 -- hostile input cannot ask this program to do unbounded work. They are drawn
@@ -38,9 +38,13 @@
 --
 -- client_default is the only table here that quotes anybody. Every row carries
 -- the sentence it came from, the page that sentence is on, and the day somebody
--- opened that page -- so it can be checked rather than believed. Every one of
--- the twelve was read on the day in verified_on. Nothing in the arithmetic ever
--- reads this table: see the comment on it in db/migrations/0001_init.sql.
+-- opened that page -- so it can be checked rather than believed. Nothing in the
+-- arithmetic ever reads this table: see the comment on it in
+-- db/migrations/0001_init.sql.
+--
+-- This file is generated. Change the lists in internal/genseed and run
+--   go run ./internal/genseed
+-- from the repository root.
 
 INSERT INTO check_rule (profile_id, code, title, tier, rationale, leaves_open, active, source)
 VALUES (1, 'SC-W-NO-FIELDS', 'A hop line names a hop and then the settings that hop carries.', 4,
@@ -100,7 +104,7 @@ ON CONFLICT (profile_id, code) DO UPDATE
 INSERT INTO check_rule (profile_id, code, title, tier, rationale, leaves_open, active, source)
 VALUES (1, 'SC-W-BAD-NUMBER', 'attempts, factor, jitter and budget each take one of the forms this app reads.', 4,
         'attempts is a whole number of total tries; factor is a number with at most two decimal places; jitter is none, full, equal or decorrelated; a budget is a percentage. A value outside those forms is left unset rather than approximated.',
-        'What the value was meant to be. The hop is read with that setting unset -- attempts as one, no jitter stated -- and the report is built on that.', 1, 'seed')
+        'What the value was meant to be. The hop is read with that setting unset — attempts as one, no jitter stated — and the report is built on that.', 1, 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET title       = EXCLUDED.title,
        tier        = EXCLUDED.tier,
@@ -332,7 +336,7 @@ VALUES (1, 'nginx.server_max_fails', 'nginx', 'server ... max_fails', '1',
         'By default, the number of unsuccessful attempts is set to 1.',
         'https://nginx.org/en/docs/http/ngx_http_upstream_module.html#server',
         '2026-09-16',
-        'How many failures mark an upstream server unavailable; the companion fail_timeout is documented on the same page as 10 seconds.', 'seed')
+        'How many failures mark an upstream server unavailable. The companion fail_timeout is documented on the same page as 10 seconds.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET component    = EXCLUDED.component,
        setting_name = EXCLUDED.setting_name,
@@ -400,7 +404,7 @@ VALUES (1, 'aws.retry_quota_drain', 'AWS SDKs', 'retry quota (token bucket)', 'd
         'With the default of 3 max attempts, the quota begins to drain when more than approximately 22% of requests result in sustained transient failures, or more than approximately 32% for throttling errors.',
         'https://docs.aws.amazon.com/sdkref/latest/guide/feature-retry-behavior.html',
         '2026-09-16',
-        'This is the mechanism that stops an unbudgeted ceiling being reached inside an AWS SDK. It is not a percentage you can type after budget= without deciding what it means for your own traffic.', 'seed')
+        'This is the mechanism that stops an unbudgeted ceiling being reached inside an AWS SDK. It is not a percentage you can type after budget= without first deciding what it means for your own traffic.', 'seed')
 ON CONFLICT (profile_id, code) DO UPDATE
    SET component    = EXCLUDED.component,
        setting_name = EXCLUDED.setting_name,

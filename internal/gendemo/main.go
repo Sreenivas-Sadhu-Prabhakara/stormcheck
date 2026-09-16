@@ -135,7 +135,79 @@ ON CONFLICT (profile_id, run_id, finding_no) DO NOTHING;
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Printf("wrote db/seed/demo.sql for %d sample(s)\n", len(samples))
+	if err := os.WriteFile("app/lib/data/demo_seed.dart", []byte(demoDart()), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("wrote db/seed/demo.sql and app/lib/data/demo_seed.dart for %d sample(s)\n", len(samples))
+}
+
+// dq quotes a value for Dart, escaping the characters a single-quoted Dart
+// string treats specially. A newline is written as an escape rather than as a
+// real line break, so the sample chain files stay one string literal each.
+func dq(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, "'", `\'`)
+	s = strings.ReplaceAll(s, "$", `\$`)
+	s = strings.ReplaceAll(s, "\n", `\n`)
+	return "'" + s + "'"
+}
+
+// demoDart writes the same three sample chain files for the browser
+// demonstration, which has no database to seed.
+//
+// Only the files are written out, never the findings: the demonstration runs
+// the Dart checker over them exactly as the product runs the Go one, and
+// test/data/seed_parity_test.dart asserts that what it produces is what
+// db/seed/demo.sql stored. A copied list of findings would agree with itself
+// and prove nothing.
+func demoDart() string {
+	var b strings.Builder
+	b.WriteString(`/// The three sample chain files, as the browser demonstration carries them.
+///
+/// These are the files db/seed/demo.sql stores, and nothing else: the findings
+/// are not copied here. The demonstration runs the same checker over them that
+/// the product runs, and test/data/seed_parity_test.dart asserts that what it
+/// produces is what the SQL stored — a copied list of findings would agree with
+/// itself and prove nothing.
+///
+/// This file is generated along with db/seed/demo.sql. Change the samples in
+/// internal/gendemo and run ` + "`go run ./internal/gendemo`" + ` from the repository root.
+library;
+
+/// One made-up chain file and what it is called.
+class DemoSample {
+  const DemoSample({
+    required this.reference,
+    required this.title,
+    required this.filename,
+    required this.runDate,
+    required this.source,
+  });
+
+  final String reference;
+  final String title;
+  final String filename;
+  final String runDate;
+  final String source;
+}
+
+/// Every sample the demonstration shows. Each reference starts with the sample
+/// marker, so nothing here can be mistaken for somebody's own work.
+const List<DemoSample> demoSamples = <DemoSample>[
+`)
+	for _, s := range samples {
+		fmt.Fprintf(&b, `  DemoSample(
+    reference: %s,
+    title: %s,
+    filename: %s,
+    runDate: %s,
+    source: %s,
+  ),
+`, dq(s.reference), dq(s.title), dq(s.filename), dq(s.date), dq(s.body))
+	}
+	b.WriteString("];\n")
+	return b.String()
 }
 
 const header = `-- Demo seed: three made-up chain files and the reports this app produced for
