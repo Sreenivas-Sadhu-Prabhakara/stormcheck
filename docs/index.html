@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="/stormcheck/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stormcheck — see where a retry chain's deadlines invert</title>
+<meta name="description" content="Type each hop of a call chain — timeout, attempts, backoff — and see the worst-case span, every place a caller's deadline expires before its callee stops working, and the ceiling on how many calls one request becomes.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="stormcheck — see where a retry chain's deadlines invert">
+<meta property="og:description" content="Plain arithmetic over the timeouts and retries you type in, with the working shown for every figure. Runs on your own machine.">
+<meta property="og:url" content="https://sreenivas-sadhu-prabhakara.github.io/stormcheck/">
+<meta property="og:image" content="https://sreenivas-sadhu-prabhakara.github.io/stormcheck/icons/Icon-512.png">
+<link rel="icon" type="image/png" href="favicon.png">
+<style>
+  :root{
+    --bg:#f4f5f8; --card:#ffffff; --ink:#141922; --muted:#4f5a67;
+    --brand:#3a2e82; --brand-ink:#2a2060; --line:#e1e3ea; --accent:#eeebf8;
+    --warn:#9e2121;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{ --bg:#111419; --card:#1a1f27; --ink:#eaeef4; --muted:#a9b4c0;
+           --brand:#b6aaf2; --brand-ink:#d3caf8; --line:#252c36; --accent:#1f2230;
+           --warn:#f3a4a4; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--bg); color:var(--ink);
+       font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       font-variant-numeric:tabular-nums}
+  .wrap{max-width:62rem; margin:0 auto; padding:0 1.25rem}
+  header{padding:4rem 0 1rem; text-align:center}
+  h1{font-size:2.6rem; line-height:1.15; letter-spacing:-.02em; margin:.2em 0 .25em}
+  h2{font-size:1.5rem; margin:2.5rem 0 .6rem}
+  h3{font-size:1.05rem; margin:1.4rem 0 .3rem}
+  .eyebrow{color:var(--brand); font-weight:700; letter-spacing:.09em;
+           text-transform:uppercase; font-size:.8rem}
+  .tag{color:var(--muted); font-size:1.15rem; max-width:42rem; margin:.5rem auto 0}
+  .demo{background:var(--card); border:1px solid var(--line); border-radius:1rem;
+        padding:.75rem; margin:2rem 0 .5rem}
+  #flutter-app{position:relative; width:100%; height:78vh; min-height:34rem;
+               border-radius:.7rem; overflow:hidden; background:var(--bg)}
+  .demo-note{color:var(--muted); font-size:.9rem; text-align:center; margin:.6rem 0 0}
+  .cols{display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; margin:1.5rem 0}
+  @media (max-width:52rem){ .cols{grid-template-columns:1fr} h1{font-size:2rem} }
+  .card{background:var(--card); border:1px solid var(--line);
+        border-radius:.8rem; padding:1.1rem 1.3rem}
+  code,pre{background:var(--accent); border-radius:.35rem;
+       font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:.9em}
+  code{padding:.1rem .35rem}
+  pre{padding:.9rem 1rem; overflow-x:auto; line-height:1.45}
+  table{border-collapse:collapse; width:100%; font-size:.95rem}
+  th,td{border-bottom:1px solid var(--line); padding:.4rem .5rem; text-align:left}
+  td.n,th.n{text-align:right; white-space:nowrap}
+  ul{padding-left:1.15rem}
+  li{margin:.45rem 0}
+  a{color:var(--brand)}
+  .label{color:var(--muted); font-size:.9rem}
+  .warn{color:var(--warn)}
+  .faq dt{font-weight:650; margin-top:1.1rem}
+  .faq dd{margin:.3rem 0 0; color:var(--muted)}
+  footer{color:var(--muted); font-size:.88rem; text-align:center;
+         padding:3rem 0 4rem; border-top:1px solid var(--line); margin-top:3rem}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">stormcheck</div>
+    <h1>See where a retry chain's deadlines invert</h1>
+    <p class="tag">Type each hop of a call chain — its timeout, how many attempts
+    it makes, how it backs off — and it adds them up: the worst-case span of every
+    hop, every place a caller's deadline expires before its callee stops working,
+    and the ceiling on how many calls one request becomes.</p>
+  </header>
+
+  <div class="demo">
+    <div id="flutter-app"></div>
+  </div>
+  <p class="demo-note">This is the whole tool, running in your browser with
+  nothing behind it. The chain it opens with is made up, the kept readings are
+  marked SAMPLE, and nothing you type leaves the page.</p>
+
+  <div class="cols">
+    <div class="card">
+      <h2>What it does</h2>
+      <ul>
+        <li>Adds up each hop's worst case: attempts × timeout, plus every wait
+        between attempts.</li>
+        <li>Flags every hop whose own timeout is shorter than the spans of
+        everything it calls — the caller gives up while the callee is still
+        working.</li>
+        <li>Multiplies the attempts along each path to the ceiling at the far
+        end, and prints a second, lower figure once you declare a retry
+        budget.</li>
+        <li>Shows the working for every figure, so you can redo it on paper.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>What it is not</h2>
+      <p>It is not a predictor. The span it prints is an upper bound assuming
+      every attempt runs to its timeout — a request that succeeds first time takes
+      whatever it takes, and nothing here knows what that is.</p>
+      <p>It reads no configuration file. The numbers in a report are the numbers
+      you transcribed into a chain file, which is why every finding quotes the line
+      it came from.</p>
+    </div>
+  </div>
+
+  <h2>A worked example</h2>
+  <p>Four hops. Each line says how long the caller allows for one attempt, how
+  many attempts it makes in total, and how long it waits in between:</p>
+<pre>gateway      timeout=30s attempts=3 base=500ms factor=2 cap=5s jitter=full
+  checkout   timeout=8s  attempts=3 base=100ms factor=2 cap=2s jitter=full budget=envoy:20%
+    payments timeout=5s  attempts=3 base=200ms factor=2 cap=1s jitter=none
+    ledger   timeout=2s  attempts=2 base=50ms  factor=2 cap=1s jitter=full</pre>
+  <table>
+    <tr><th>Hop</th><th class="n">attempts × timeout</th><th class="n">waits</th><th class="n">span</th></tr>
+    <tr><td>gateway</td><td class="n">3 × 30.000s</td><td class="n">1.500s</td><td class="n">91.500s</td></tr>
+    <tr><td>checkout</td><td class="n">3 × 8.000s</td><td class="n">0.300s</td><td class="n">24.300s</td></tr>
+    <tr><td>payments</td><td class="n">3 × 5.000s</td><td class="n">0.600s</td><td class="n">15.600s</td></tr>
+    <tr><td>ledger</td><td class="n">2 × 2.000s</td><td class="n">0.050s</td><td class="n">4.050s</td></tr>
+  </table>
+  <p><b>checkout allows 8.000s for one attempt</b>, and the two hops it calls add
+  up to <b>19.650s</b>. Its deadline expires 11.650s before its callees stop
+  working — and the tool says so, on the line that says it, in the words
+  <span class="warn">a caller's deadline is shorter than the spans of everything
+  it calls</span>.</p>
+  <p>Multiply the attempts from the entry point to the far leaf and you get
+  3 × 3 × 3 = <b>27.00×</b>: the ceiling with no retry budget or circuit breaker
+  configured. checkout declares a 20% budget, so a second and lower figure is
+  printed beside it — 3 × 1.20 × 3 = <b>10.80×</b>, sustained.</p>
+  <p class="label">Every figure above is an integer count of milliseconds or of
+  basis points. None of them has been through a floating-point number, and each
+  one is shown with the sum that produced it. The whole derivation is written out
+  on the companion page:
+  <a href="https://sreenivas-sadhu-prabhakara.github.io/stormcheck-explained/">how stormcheck works out its numbers</a>.</p>
+
+  <h2 id="faq">Questions</h2>
+  <dl class="faq">
+    <dt>Does it read my nginx or Envoy configuration?</dt>
+    <dd>No. You type the numbers into a chain file yourself. That is a deliberate
+    limit, not a missing feature: it means every figure in a report can be traced
+    to a line you wrote.</dd>
+
+    <dt>Is the worst-case span how long my requests take?</dt>
+    <dd>No. It is an upper bound assuming every attempt runs to its timeout. A
+    request that succeeds first time takes whatever it takes, and nothing here can
+    see that.</dd>
+
+    <dt>Is the fan-out figure what will actually hit my database?</dt>
+    <dd>It is the ceiling that holds when no retry budget and no circuit breaker is
+    configured. Declare a budget on a hop and a second, lower figure is printed
+    beside it — and that one is a sustained ratio, not an instantaneous worst
+    case.</dd>
+
+    <dt>Where do the default values it shows come from?</dt>
+    <dd>Each one is a sentence copied off a vendor's own page, with the page and
+    the day it was opened beside it, so you can check it rather than believe it.
+    None of them is read when a chain file is read: they are there for you to
+    compare against your own configuration.</dd>
+
+    <dt>Does it need an internet connection?</dt>
+    <dd>No. The program runs on your own machine against your own database. This
+    page is the only part that is on the web, and it makes no request of its own
+    once it has loaded.</dd>
+
+    <dt>Will an update overwrite the rules I have edited?</dt>
+    <dd>No. Every rule it ships with is marked as a shipped default, and the moment
+    you change one it is marked as yours. A later version can improve a default you
+    never touched, and will leave alone anything you chose.</dd>
+  </dl>
+
+  <h2>Honest limits</h2>
+  <ul data-section="limits">
+    <li>stormcheck adds up the numbers you type into a chain file. It cannot see your configuration, your services or your traffic, so it knows nothing your file does not say.</li>
+    <li>The worst-case span is an upper bound assuming every attempt runs to its timeout. It is not a latency, not a prediction, and not an estimate of what any request will take.</li>
+    <li>The hops under one hop are added up, which takes them to be called one after another. A hop that calls them at the same time is bounded by the longest of them and not by the sum, and a chain file has no way to say which it is.</li>
+    <li>The leaf fan-out is the ceiling that holds when no retry budget and no circuit breaker is configured. Where you declare a budget, the second figure is a sustained ratio and not an instantaneous one.</li>
+    <li>It reads no nginx, Envoy, Istio or gRPC configuration, and it will not tell you what any of those does with your settings.</li>
+    <li>The values it ships for you to check against are a starting point, with the page each came from and the day that page was opened. A version or a patch can put any of them out of date, and none of them is read when a chain file is read.</li>
+    <li>It checks the rules in its own rule book and no others, so a file it passes is a file that broke none of those rules, not a file that is correct.</li>
+    <li>It changes nothing. There is no fix, no rewrite and no suggested configuration: it reads what you typed and tells you, and the deciding is yours.</li>
+    <li>Your chain files and your kept readings live in one SQLite file on your own machine. Nothing here copies it anywhere, and there is no backup, so copying that file is your job.</li>
+  </ul>
+
+  <footer>
+    stormcheck. Free, MIT-licensed, and run by you on your own machine.
+  </footer>
+
+</div>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "stormcheck",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Linux, Windows",
+  "url": "https://sreenivas-sadhu-prabhakara.github.io/stormcheck/",
+  "description": "Type each hop of a call chain — timeout, attempts, backoff — and see the worst-case span, every place a caller's deadline expires before its callee stops working, and the ceiling on how many calls one request becomes.",
+  "license": "https://opensource.org/licenses/MIT",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Does it read my nginx or Envoy configuration?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. You type the numbers into a chain file yourself. That is a deliberate limit, not a missing feature: it means every figure in a report can be traced to a line you wrote." }
+    },
+    {
+      "@type": "Question",
+      "name": "Is the worst-case span how long my requests take?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. It is an upper bound assuming every attempt runs to its timeout. A request that succeeds first time takes whatever it takes, and nothing here can see that." }
+    },
+    {
+      "@type": "Question",
+      "name": "Is the fan-out figure what will actually hit my database?",
+      "acceptedAnswer": { "@type": "Answer", "text": "It is the ceiling that holds when no retry budget and no circuit breaker is configured. Declare a budget on a hop and a second, lower figure is printed beside it, and that one is a sustained ratio, not an instantaneous worst case." }
+    },
+    {
+      "@type": "Question",
+      "name": "Where do the default values it shows come from?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Each one is a sentence copied off a vendor's own page, with the page and the day it was opened beside it, so you can check it rather than believe it. None of them is read when a chain file is read: they are there for you to compare against your own configuration." }
+    },
+    {
+      "@type": "Question",
+      "name": "Does it need an internet connection?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. The program runs on your own machine against your own database. This page is the only part that is on the web, and it makes no request of its own once it has loaded." }
+    },
+    {
+      "@type": "Question",
+      "name": "Will an update overwrite the rules I have edited?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No. Every rule it ships with is marked as a shipped default, and the moment you change one it is marked as yours. A later version can improve a default you never touched, and will leave alone anything you chose." }
+    }
+  ]
+}
+</script>
+
+<script src="flutter.js" defer></script>
+<script>
+  if (!window._flutter) { window._flutter = {}; }
+  _flutter.buildConfig = {"engineRevision":"c416acfeb8126e097f758c664aaa3da929e27da0","builds":[{"compileTarget":"dart2js","renderer":"canvaskit","mainJsPath":"main.dart.js"},{}],"useLocalCanvasKit":true};
+</script>
+<script>
+  // The loader needs _flutter.buildConfig, which only the generated
+  // flutter_bootstrap.js carries. scripts/build-web.sh lifts it out of that file
+  // and writes it into the placeholder above; without that step this page would
+  // load and show nothing but the text.
+  //
+  // canvasKitBaseUrl and fontFallbackBaseUrl are both pointed at this origin.
+  // The first stops CanvasKit being fetched from a third party; the second stops
+  // the engine's font-fallback manager reaching for a hosted Roboto when a glyph
+  // is missing from the bundled fonts. A local path that has nothing at it fails
+  // closed with a 404 rather than leaking the visitor's address to anybody.
+  window.addEventListener('load', function () {
+    window._flutter.loader.load({
+      config: {
+        hostElement: document.querySelector('#flutter-app'),
+        canvasKitBaseUrl: "canvaskit/",
+        fontFallbackBaseUrl: "fonts/"
+      }
+    });
+  });
+</script>
+
+</body>
+</html>
